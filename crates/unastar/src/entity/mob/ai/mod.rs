@@ -1838,15 +1838,23 @@ thread_local! {
 pub struct PushGrid {
     order: Vec<usize>,
     heads: FxHashMap<IVec3, usize>,
-    links: Vec<PushLinks>,
+    columns: FxHashMap<(IVec3, u64, u64), usize>,
+    groups: Vec<PushGroup>,
+    links: Vec<Option<usize>>,
     span: IVec3,
     near: Vec<usize>,
 }
 
-#[derive(Clone, Copy, Default)]
-struct PushLinks {
+/// Recipients sharing X and Z in one cell can have different sizes and heights.
+struct PushGroup {
+    bounds: Aabb,
+    head: usize,
     next: Option<usize>,
-    after_stack: Option<usize>,
+}
+
+/// Use the same equality for signed zero as the push distance check.
+fn column_key(v: f64) -> u64 {
+    if v == 0.0 { 0 } else { v.to_bits() }
 }
 
 /// Actors at the same horizontal position never push each other.
@@ -1873,23 +1881,41 @@ impl PushGrid {
                 .then(a.cmp(&b))
         });
         self.heads.clear();
-        self.links.resize(pushers.len(), PushLinks::default());
+        self.columns.clear();
+        self.groups.clear();
+        self.links.resize(pushers.len(), None);
         self.span = IVec3::ZERO;
-        for (rank, &i) in self.order.iter().enumerate().rev() {
+        for (rank, &i) in self.order.iter().enumerate() {
+            let pusher = &pushers[i];
             // Fixed actors still push, but never receive a push.
-            if pushers[i].pushable {
-                let aabb = pushers[i].aabb;
-                let cell = push_cell(aabb.min);
-                self.span = self.span.max(push_cell(aabb.max) - cell);
-                let next = self.heads.insert(cell, rank);
-                let after_stack = match next {
-                    Some(j) if same_column(pushers[i].centre, pushers[self.order[j]].centre) => {
-                        self.links[j].after_stack
-                    }
-                    _ => next,
-                };
-                self.links[rank] = PushLinks { next, after_stack };
+            if !pusher.pushable {
+                continue;
             }
+            let cell = push_cell(pusher.aabb.min);
+            self.span = self.span.max(push_cell(pusher.aabb.max) - cell);
+            let key = (
+                cell,
+                column_key(pusher.centre.x),
+                column_key(pusher.centre.z),
+            );
+            let id = *self.columns.entry(key).or_insert(self.groups.len());
+            if let Some(group) = self.groups.get_mut(id) {
+                group.bounds.min = group.bounds.min.min(pusher.aabb.min);
+                group.bounds.max = group.bounds.max.max(pusher.aabb.max);
+                self.links[rank] = Some(group.head);
+                group.head = rank;
+            } else {
+                self.groups.push(PushGroup {
+                    bounds: pusher.aabb,
+                    head: rank,
+                    next: None,
+                });
+                self.links[rank] = None;
+            }
+        }
+        // First encounter is the group's least X. Prepend in reverse to keep that order.
+        for (id, group) in self.groups.iter_mut().enumerate().rev() {
+            group.next = self.heads.insert(push_cell(group.bounds.min), id);
         }
     }
 
@@ -1900,19 +1926,33 @@ impl PushGrid {
         let high = push_cell(area.max);
         let mut visit = |head: usize| {
             let mut current = Some(head);
-            while let Some(rank) = current {
+            while let Some(id) = current {
                 #[cfg(test)]
                 PUSH_VISITS.set(PUSH_VISITS.get() + 1);
-                let other = &pushers[self.order[rank]];
-                let links = self.links[rank];
-                if same_column(centre, other.centre) {
-                    current = links.after_stack;
+                let group = &self.groups[id];
+                if group.bounds.min.x >= area.max.x {
+                    break;
+                }
+                current = group.next;
+                let mut rank = group.head;
+                if same_column(centre, pushers[self.order[rank]].centre)
+                    || !area.intersects(&group.bounds)
+                {
                     continue;
                 }
-                if area.intersects(&other.aabb) {
+                if self.links[rank].is_none() {
                     self.near.push(rank);
+                    continue;
                 }
-                current = links.next;
+                loop {
+                    if area.intersects(&pushers[self.order[rank]].aabb) {
+                        self.near.push(rank);
+                    }
+                    let Some(next) = self.links[rank] else { break };
+                    rank = next;
+                    #[cfg(test)]
+                    PUSH_VISITS.set(PUSH_VISITS.get() + 1);
+                }
             }
         };
         let size = (high - low + IVec3::ONE).as_i64vec3();

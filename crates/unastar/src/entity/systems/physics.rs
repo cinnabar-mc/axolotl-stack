@@ -1599,34 +1599,58 @@ pub(crate) mod tests {
     /// A crossing uses all four corners and both layers before the next actor evicts one.
     #[test]
     fn physics_corner_matches_uncached_steps() {
-        use crate::world::chunk::blocks::{AIR, STONE, WATER};
+        use crate::world::chunk::blocks::{STONE, WATER};
+        let bars = BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:iron_bars")
+            .unwrap();
         let mut world = physics_world();
         for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0), (2, 0)] {
             let mut column = Chunk::new(x, z);
             if (x, z) == (-1, -1) {
                 column.set_block(15, 64, 15, *STONE);
             } else if (x, z) == (0, -1) {
-                column.set_block_layers(0, 65, 15, *AIR, Some(*WATER));
+                column.set_block_layers(0, 65, 15, bars, Some(*WATER));
             }
             let entity = world.spawn(ChunkData::new(column)).id();
             world
                 .resource_mut::<ChunkManager>()
                 .insert((x, z).into(), entity);
         }
-        let mut expected = Vec::new();
-        for x in [0.05, 32.5, 0.05] {
+        let body = PhysicsBody::living(0.6, 1.8);
+        let speed = DVec3::new(-0.07, -0.1, -0.08);
+        let mut state = bevy_ecs::system::SystemState::<WorldBlocks>::new(&mut world);
+        let source = state.get(&world);
+        let cached = PhysicsBlocks {
+            source: &source,
+            columns: Default::default(),
+        };
+        let expected = [0.05, 32.5, 0.05].map(|x| {
             let feet = DVec3::new(x, 65.0, 0.12);
-            let mut velocity = DVec3::new(-0.07, -0.1, -0.08);
-            let body = PhysicsBody::living(0.6, 1.8);
-            let actor = world
-                .spawn((Position(feet), Velocity(velocity), OnGround(false), body))
-                .id();
+            let mut velocity = speed;
             let mut ground = false;
-            let moved = step_body(&world, &body, feet, &mut velocity, &mut ground, 0);
-            expected.push((actor, moved, velocity, ground));
-        }
+            let (moved, liquid) =
+                step_body_sensed(&world, &body, feet, &mut velocity, &mut ground, 0);
+            assert_eq!(liquid, (x == 0.05).then_some(LiquidKind::Water));
+            let mut cached_velocity = speed;
+            let mut cached_ground = false;
+            let (_, cached_liquid) = step_body_sensed(
+                &cached,
+                &body,
+                feet,
+                &mut cached_velocity,
+                &mut cached_ground,
+                0,
+            );
+            assert_eq!(cached_liquid, liquid);
+            (feet, moved, velocity, ground)
+        });
+        let actors = expected.map(|(feet, ..)| {
+            world
+                .spawn((Position(feet), Velocity(speed), OnGround(false), body))
+                .id()
+        });
         world.run_system_cached(tick_physics).unwrap();
-        for (actor, feet, velocity, ground) in expected {
+        for (actor, (_, feet, velocity, ground)) in actors.into_iter().zip(expected) {
             assert_eq!(world.get::<Position>(actor).unwrap().0, feet);
             assert_eq!(world.get::<Velocity>(actor).unwrap().0, velocity);
             assert_eq!(world.get::<OnGround>(actor).unwrap().0, ground);

@@ -100,6 +100,12 @@ fn senses(
     sensor: &Subsensor,
     nearby: &Nearby,
 ) -> bool {
+    if sensor
+        .maximum
+        .is_some_and(|maximum| maximum < sensor.minimum)
+    {
+        return false;
+    }
     let (Some(feet), Some(body)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<PhysicsBody>(mob),
@@ -214,5 +220,10 @@ mod tests {
         check(&config, &sensor, false, 1);
         config.players_only = true;
         check(&config, &sensor, true, 0);
+        config.players_only = false;
+        sensor.minimum = 1;
+        sensor.maximum = Some(0);
+        sensor.require_all = false;
+        check(&config, &sensor, false, 0);
     }
 }
