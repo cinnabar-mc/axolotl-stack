@@ -1029,11 +1029,8 @@ pub struct UnloadWritesPaused {
 const UNLOAD_BUDGET: Duration = Duration::from_millis(4);
 /// Expired chunks unloaded together (one pass over the mobs per batch).
 const UNLOAD_BATCH: usize = 16;
-/// Unloads stop while this many writes are in flight. Each write holds a
-/// blocking-pool thread for its storage write, which can stall for a while
-/// when storage compacts; storage reads (and so generation of fresh terrain,
-/// which starts with a read) share that pool, so writes must never take all
-/// of it. Expired chunks wait in memory until the writes catch up.
+/// Expired chunks stay in memory while this many writes are pending.
+/// LevelDB uses one blocking worker at a time for column saves.
 const MAX_SAVES_IN_FLIGHT: usize = 64;
 
 /// System: Process pending chunk unloads.
