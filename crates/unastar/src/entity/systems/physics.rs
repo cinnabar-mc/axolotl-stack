@@ -17,6 +17,7 @@
 mod bubbles;
 pub mod contact;
 
+use std::cell::Cell;
 use std::ops::Range;
 
 use bevy_ecs::prelude::*;
@@ -83,10 +84,21 @@ pub struct WorldBlocks<'w, 's> {
     registry: Res<'w, BlockRegistryResource>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static CHUNK_LOOKUPS: Cell<usize> = const { Cell::new(0) };
+}
+
 impl WorldBlocks<'_, '_> {
+    /// Resolve a loaded column, including the ECS lookup.
+    fn chunk(&self, (cx, cz): (i32, i32)) -> Option<&ChunkData> {
+        #[cfg(test)]
+        CHUNK_LOOKUPS.set(CHUNK_LOOKUPS.get() + 1);
+        self.chunks.get(self.manager.get_by_coords(cx, cz)?).ok()
+    }
+
     fn layer_at(&self, pos: IVec3, layer: u8) -> Option<u32> {
-        let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
-        let chunk = self.chunks.get(self.manager.get_by_coords(cx, cz)?).ok()?;
+        let chunk = self.chunk(world_to_chunk_coords(pos.x, pos.z))?;
         Some(chunk_layer(chunk, pos, layer))
     }
 }
@@ -106,6 +118,51 @@ impl BlockSource for WorldBlocks<'_, '_> {
 }
 
 impl LayeredBlocks for WorldBlocks<'_, '_> {
+    fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 1)
+    }
+}
+
+type ColumnSlot<'a> = Cell<Option<((i32, i32), Option<&'a ChunkData>)>>;
+
+/// One slot per corner so straddling a chunk boundary does not evict the other side.
+struct PhysicsBlocks<'a, 'w, 's> {
+    source: &'a WorldBlocks<'w, 's>,
+    columns: [ColumnSlot<'a>; 4],
+}
+
+impl PhysicsBlocks<'_, '_, '_> {
+    /// Both layers share hits and misses for this read-only pass.
+    fn layer_at(&self, pos: IVec3, layer: u8) -> Option<u32> {
+        let at = world_to_chunk_coords(pos.x, pos.z);
+        let slot = &self.columns[((at.0 & 1) * 2 + (at.1 & 1)) as usize];
+        let chunk = match slot.get() {
+            Some((key, chunk)) if key == at => chunk,
+            _ => {
+                let chunk = self.source.chunk(at);
+                slot.set(Some((at, chunk)));
+                chunk
+            }
+        };
+        Some(chunk_layer(chunk?, pos, layer))
+    }
+}
+
+impl BlockSource for PhysicsBlocks<'_, '_, '_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        self.layer_at(pos, 0)
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.source.registry()
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.source.build_range()
+    }
+}
+
+impl LayeredBlocks for PhysicsBlocks<'_, '_, '_> {
     fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
         self.layer_at(pos, 1)
     }
@@ -262,7 +319,15 @@ pub fn move_aabb(
     step_height: f64,
     was_on_ground: bool,
 ) -> MoveResult {
-    move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+    move_aabb_with(
+        blocks,
+        aabb,
+        delta,
+        step_height,
+        was_on_ground,
+        &mut Vec::new(),
+        |_, _| {},
+    )
 }
 
 /// [`move_aabb`] without a step up, also stopping at the boxes `others`.
@@ -272,9 +337,17 @@ pub(crate) fn move_aabb_among(
     delta: DVec3,
     others: &[Aabb],
 ) -> MoveResult {
-    move_aabb_with(blocks, aabb, delta, 0.0, false, |_, boxes| {
-        boxes.extend_from_slice(others);
-    })
+    move_aabb_with(
+        blocks,
+        aabb,
+        delta,
+        0.0,
+        false,
+        &mut Vec::new(),
+        |_, boxes| {
+            boxes.extend_from_slice(others);
+        },
+    )
 }
 
 /// [`move_aabb`], also stopping at the boxes `carry` adds for the swept
@@ -285,24 +358,25 @@ fn move_aabb_with(
     delta: DVec3,
     step_height: f64,
     was_on_ground: bool,
+    boxes: &mut Vec<Aabb>,
     carry: impl FnOnce(Aabb, &mut Vec<Aabb>),
 ) -> MoveResult {
-    let mut boxes = Vec::new();
+    boxes.clear();
     let swept = aabb
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
-    collect_obstacles(blocks, swept, &mut boxes);
-    carry(swept, &mut boxes);
+    collect_obstacles(blocks, swept, boxes);
+    carry(swept, boxes);
 
-    let (mut moved_box, mut moved) = clip_sequence(&boxes, aabb, delta);
+    let (mut moved_box, mut moved) = clip_sequence(boxes, aabb, delta);
     let stopped_falling = delta.y < 0.0 && moved.y != delta.y;
     let blocked_horizontally = moved.x != delta.x || moved.z != delta.z;
 
     if step_height > 0.0 && (was_on_ground || stopped_falling) && blocked_horizontally {
-        let (up_box, up) = clip_sequence(&boxes, aabb, DVec3::new(delta.x, step_height, delta.z));
+        let (up_box, up) = clip_sequence(boxes, aabb, DVec3::new(delta.x, step_height, delta.z));
         // Settle back down onto whatever the stepped box now stands on.
         let mut down = -up.y;
-        for b in &boxes {
+        for b in boxes.iter() {
             down = b.clip_y(&up_box, down);
         }
         let stepped_box = up_box.offset(DVec3::new(0.0, down, 0.0));
@@ -721,6 +795,7 @@ pub fn step_body_with_effects(
     swimming: bool,
 ) -> (DVec3, Option<LiquidKind>) {
     let step = LivingStep {
+        boxes: &mut Vec::new(),
         effects,
         climbing,
         swimming,
@@ -731,8 +806,8 @@ pub fn step_body_with_effects(
 }
 
 /// What a living body's step depends on besides the body and the blocks.
-#[derive(Default)]
 struct LivingStep<'a> {
+    boxes: &'a mut Vec<Aabb>,
     effects: EffectPhysics,
     /// A wall climber's climbing state ([`step_body_with_effects`]).
     climbing: Option<&'a mut WallClimbing>,
@@ -769,6 +844,7 @@ fn step_living(
 ) -> Moved {
     use crate::entity::mob::constants::CLIMB_SPEED;
     let LivingStep {
+        boxes,
         effects,
         climbing,
         swimming,
@@ -870,6 +946,7 @@ fn step_living(
         *velocity,
         body.step_height,
         *on_ground,
+        boxes,
         |area, boxes| {
             if living {
                 contact::standing_boxes(blocks, body, position.y, fallen, area, boxes);
@@ -979,6 +1056,7 @@ fn step_living(
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
+    mut boxes: Local<Vec<Aabb>>,
     mut query: Query<
         (
             &mut Position,
@@ -995,6 +1073,10 @@ pub fn tick_physics(
         (Without<Riding>, Without<Vehicle>),
     >,
 ) {
+    let blocks = PhysicsBlocks {
+        source: &blocks,
+        columns: Default::default(),
+    };
     for (
         mut position,
         mut velocity,
@@ -1026,6 +1108,7 @@ pub fn tick_physics(
             &mut grounded,
             age.0,
             LivingStep {
+                boxes: &mut boxes,
                 effects: effects.copied().unwrap_or_default(),
                 climbing: climb.as_mut(),
                 swimming,
@@ -1410,8 +1493,8 @@ pub(crate) mod tests {
         assert!(!collides_with_blocks(&blocks, probe));
     }
 
-    #[test]
-    fn tick_physics_moves_bodies_in_loaded_chunks_only() {
+    /// A dimension with a registry and no loaded columns.
+    fn physics_world() -> World {
         let mut world = World::new();
         world.insert_resource(ChunkManager::new(
             crate::world::WorldConfig::void_spawn_platform(1),
@@ -1419,6 +1502,12 @@ pub(crate) mod tests {
         world.insert_resource(BlockRegistryResource(std::sync::Arc::new(
             BlockRegistry::vanilla().clone(),
         )));
+        world
+    }
+
+    #[test]
+    fn tick_physics_moves_bodies_in_loaded_chunks_only() {
+        let mut world = physics_world();
         let mut chunk = crate::world::chunk::Chunk::new(0, 0);
         chunk.set_block(1, 64, 1, *crate::world::chunk::blocks::STONE);
         let chunk = world.spawn(ChunkData::new(chunk)).id();
@@ -1454,5 +1543,117 @@ pub(crate) mod tests {
         assert!((world.get::<Position>(loaded).unwrap().0.y - 65.0).abs() < 1e-9);
         assert!(world.get::<OnGround>(loaded).unwrap().0);
         assert_eq!(world.get::<Position>(unloaded).unwrap().0.y, 65.5);
+    }
+
+    #[test]
+    fn settled_physics_work_budget() {
+        use crate::world::chunk::blocks::STONE;
+        use crate::world::ecs::ChunkPosition;
+
+        let mut world = physics_world();
+        let mut chunk = Chunk::new(-1, 0);
+        chunk.set_block(4, 64, 4, *STONE);
+        let column = world.spawn(ChunkData::new(chunk)).id();
+        let key = ChunkPosition::new(-1, 0);
+        world.resource_mut::<ChunkManager>().insert(key, column);
+        let feet = DVec3::new(-11.5, 65.0, 4.5);
+        let actors: Vec<_> = (0..512)
+            .map(|_| {
+                world
+                    .spawn((
+                        Position(feet),
+                        Velocity(-DVec3::Y * 0.08),
+                        OnGround(true),
+                        PhysicsBody::living(0.6, 1.8),
+                    ))
+                    .id()
+            })
+            .collect();
+        let mut tick = IntoSystem::into_system(tick_physics);
+        tick.initialize(&mut world);
+        let mut run = |world: &mut World| {
+            CHUNK_LOOKUPS.set(0);
+            tick.run((), world).unwrap();
+            CHUNK_LOOKUPS.get()
+        };
+        let settled = run(&mut world);
+        assert!(actors.iter().all(|&e| world.get::<OnGround>(e).unwrap().0));
+        world.resource_mut::<ChunkManager>().remove_by_coords(-1, 0);
+        let unloaded = run(&mut world);
+        assert!(
+            actors
+                .iter()
+                .all(|&e| world.get::<Position>(e).unwrap().0 == feet)
+        );
+        let empty = world.spawn(ChunkData::new(Chunk::new(-1, 0))).id();
+        world.resource_mut::<ChunkManager>().insert(key, empty);
+        let falling = run(&mut world);
+        assert!(
+            actors
+                .iter()
+                .all(|&e| world.get::<Position>(e).unwrap().0.y < feet.y)
+        );
+        assert_eq!([settled, unloaded, falling], [1, 1, 1]);
+    }
+
+    /// A crossing uses all four corners and both layers before the next actor evicts one.
+    #[test]
+    fn physics_corner_matches_uncached_steps() {
+        use crate::world::chunk::blocks::{STONE, WATER};
+        let bars = BlockRegistry::vanilla()
+            .default_state_id_by_name("minecraft:iron_bars")
+            .unwrap();
+        let mut world = physics_world();
+        for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0), (2, 0)] {
+            let mut column = Chunk::new(x, z);
+            if (x, z) == (-1, -1) {
+                column.set_block(15, 64, 15, *STONE);
+            } else if (x, z) == (0, -1) {
+                column.set_block_layers(0, 65, 15, bars, Some(*WATER));
+            }
+            let entity = world.spawn(ChunkData::new(column)).id();
+            world
+                .resource_mut::<ChunkManager>()
+                .insert((x, z).into(), entity);
+        }
+        let body = PhysicsBody::living(0.6, 1.8);
+        let speed = DVec3::new(-0.07, -0.1, -0.08);
+        let mut state = bevy_ecs::system::SystemState::<WorldBlocks>::new(&mut world);
+        let source = state.get(&world);
+        let cached = PhysicsBlocks {
+            source: &source,
+            columns: Default::default(),
+        };
+        let expected = [0.05, 32.5, 0.05].map(|x| {
+            let feet = DVec3::new(x, 65.0, 0.12);
+            let mut velocity = speed;
+            let mut ground = false;
+            let (moved, liquid) =
+                step_body_sensed(&world, &body, feet, &mut velocity, &mut ground, 0);
+            assert_eq!(liquid, (x == 0.05).then_some(LiquidKind::Water));
+            let mut cached_velocity = speed;
+            let mut cached_ground = false;
+            let (_, cached_liquid) = step_body_sensed(
+                &cached,
+                &body,
+                feet,
+                &mut cached_velocity,
+                &mut cached_ground,
+                0,
+            );
+            assert_eq!(cached_liquid, liquid);
+            (feet, moved, velocity, ground)
+        });
+        let actors = expected.map(|(feet, ..)| {
+            world
+                .spawn((Position(feet), Velocity(speed), OnGround(false), body))
+                .id()
+        });
+        world.run_system_cached(tick_physics).unwrap();
+        for (actor, (_, feet, velocity, ground)) in actors.into_iter().zip(expected) {
+            assert_eq!(world.get::<Position>(actor).unwrap().0, feet);
+            assert_eq!(world.get::<Velocity>(actor).unwrap().0, velocity);
+            assert_eq!(world.get::<OnGround>(actor).unwrap().0, ground);
+        }
     }
 }

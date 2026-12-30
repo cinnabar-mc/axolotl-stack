@@ -6,6 +6,7 @@
 //! above/below, water height, surface depth and lazily sampled context. Eroded badlands
 //! columns first grow stone pillars; frozen-ocean columns get icebergs afterwards.
 
+use std::simd::f64x4;
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::surface::{BAND_COUNT, SurfaceEnv, clay_bands};
 use unastar_noise::xoroshiro::{JavaRandom, PositionalRandomFactory, get_seed};
@@ -227,10 +228,12 @@ impl SurfaceSystem {
         let mut heights = column_heights::<P>(chunk);
 
         for local_x in 0..16u8 {
-            for local_z in 0..16u8 {
-                let x = pos.x * 16 + local_x as i32;
-                let z = pos.z * 16 + local_z as i32;
-                let top = heights[column_index(local_x, local_z)] as i32 + 1;
+            let x = pos.x * 16 + i32::from(local_x);
+            let row = surface_row(noises, x, pos.z * 16);
+            for (local_z, noise) in row.into_iter().enumerate() {
+                let local_z = local_z as u8;
+                let z = pos.z * 16 + i32::from(local_z);
+                let mut top = heights[column_index(local_x, local_z)] as i32 + 1;
                 let mut env = ColumnEnv {
                     system: self,
                     noises,
@@ -243,7 +246,7 @@ impl SurfaceSystem {
                     x,
                     z,
                     y: top,
-                    surface_depth: self.surface_depth(noises, x, z),
+                    surface_depth: self.surface_depth(noise, x, z),
                     surface_secondary: None,
                     min_surface_level: None,
                     steep: None,
@@ -253,6 +256,7 @@ impl SurfaceSystem {
                     stone_depth_below: 0,
                     water_height: i32::MIN,
                 };
+                env.noise_cache[NoiseRef::Surface as usize] = Some(noise);
                 let column_biome = env.biome_at(if P::LEGACY_BIOME_INITIALIZATION {
                     0
                 } else {
@@ -262,8 +266,8 @@ impl SurfaceSystem {
                     self.eroded_badlands_extension::<P, N>(
                         chunk, noises, local_x, local_z, x, z, top,
                     );
+                    top = top_non_air::<P>(chunk, local_x, local_z) + 1;
                 }
-                let top = top_non_air::<P>(chunk, local_x, local_z) + 1;
 
                 let mut stone_depth_above = 0;
                 let mut water_height = i32::MIN;
@@ -311,10 +315,11 @@ impl SurfaceSystem {
                     y -= 1;
                 }
 
-                if matches!(
+                let frozen = matches!(
                     column_biome,
                     JavaBiome::FrozenOcean | JavaBiome::DeepFrozenOcean
-                ) {
+                );
+                if frozen {
                     let min_surface_level = env.min_surface_level();
                     self.frozen_ocean_extension::<P, N>(
                         chunk,
@@ -328,8 +333,14 @@ impl SurfaceSystem {
                         top,
                     );
                 }
-                heights[column_index(local_x, local_z)] =
-                    top_non_air::<P>(chunk, local_x, local_z) as i16;
+                // Only icebergs can add blocks above top. A rule can remove the top block.
+                if frozen
+                    || (top > P::MIN_Y
+                        && is_air(chunk.get_block(local_x, (top - 1) as i16, local_z)))
+                {
+                    top = top_non_air::<P>(chunk, local_x, local_z) + 1;
+                }
+                heights[column_index(local_x, local_z)] = (top - 1) as i16;
             }
         }
     }
@@ -388,7 +399,11 @@ impl SurfaceSystem {
             x,
             z,
             y,
-            surface_depth: self.surface_depth(noises, x, z),
+            surface_depth: self.surface_depth(
+                noises.sample(NoiseRef::Surface, x as f64, 0.0, z as f64),
+                x,
+                z,
+            ),
             surface_secondary: None,
             min_surface_level: None,
             steep: None,
@@ -402,8 +417,7 @@ impl SurfaceSystem {
     }
 
     /// `(int)(surface * 2.75 + 3 + random(x, 0, z) * 0.25)`.
-    fn surface_depth<N: NoiseSource>(&self, noises: &N, x: i32, z: i32) -> i32 {
-        let noise = noises.sample(NoiseRef::Surface, x as f64, 0.0, z as f64);
+    fn surface_depth(&self, noise: f64, x: i32, z: i32) -> i32 {
         let jitter = self.noise_random.double_at(x, 0, z);
         (noise * 2.75 + 3.0 + jitter * 0.25) as i32
     }
@@ -553,6 +567,25 @@ impl SurfaceSystem {
 #[inline]
 fn column_index(x: u8, z: u8) -> usize {
     (z as usize) << 4 | x as usize
+}
+
+/// Only the noise is independent across Z. Rules read the heights of earlier columns.
+fn surface_row(noises: &impl NoiseSource, x: i32, z: i32) -> [f64; 16] {
+    let mut row = [0.0; 16];
+    for (i, batch) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let zs = f64x4::from_array(std::array::from_fn(|lane| {
+            f64::from(z + (i * 4 + lane) as i32)
+        }));
+        *batch = noises
+            .sample_4(
+                NoiseRef::Surface,
+                f64x4::splat(f64::from(x)),
+                f64x4::splat(0.0),
+                zs,
+            )
+            .to_array();
+    }
+    row
 }
 
 /// Top non-air block of every column (`z * 16 + x`), the generation surface heightmap.
@@ -715,6 +748,40 @@ mod tests {
     use super::*;
     use crate::world::chunk::BlockStateSpace;
     use crate::world::generator::{JavaGenerationOptions, JavaGenerator, JavaTerrainStage};
+
+    #[test]
+    fn surface_rows_preserve_scalar_bits() {
+        use crate::world::generator::density::NoiseRegistry;
+        let p = overworld_settings::BLENDED_NOISE;
+        for legacy in [false, true] {
+            let registry = NoiseRegistry::with_router_settings(
+                -734287144591,
+                legacy,
+                [
+                    p.xz_scale,
+                    p.y_scale,
+                    p.xz_factor,
+                    p.y_factor,
+                    p.smear_scale_multiplier,
+                ],
+            );
+            let source = registry.java_source();
+            for (x, z) in [(0, 0), (-17, -16), (1600, -1600), (-29999999, 29999984)] {
+                let row = surface_row(&source, x, z);
+                let scalar = std::array::from_fn(|i| {
+                    source
+                        .sample(
+                            NoiseRef::Surface,
+                            f64::from(x),
+                            0.0,
+                            f64::from(z + i as i32),
+                        )
+                        .to_bits()
+                });
+                assert_eq!(row.map(f64::to_bits), scalar, "{legacy} ({x}, {z})");
+            }
+        }
+    }
 
     #[test]
     fn native_badlands_bands_reach_surface_consumer() {

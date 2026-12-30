@@ -173,7 +173,7 @@ impl Tables {
                 |id| id == BlockId::AIR.0,
             ),
             Placement::Template(t, intersection) => {
-                let shape = &self.data.model.structures.templates[t.template as usize];
+                let shape = &self.templates[t.template as usize];
                 let params = template::Params {
                     template: t.template,
                     adjustment_radius: t.radius,

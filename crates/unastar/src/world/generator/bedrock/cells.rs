@@ -1,6 +1,8 @@
 //! Terrain noise in cells: sampled at their corners, linear in between.
 
 use crate::world::ChunkPos;
+use std::simd::f64x4;
+use unastar_noise::BlendedNoise;
 
 /// Size of the cells in blocks; they start at y 0.
 #[derive(Clone, Copy)]
@@ -10,6 +12,27 @@ pub(super) struct Cells {
 }
 
 impl Cells {
+    /// Both dimensions sample four heights at a time, then the top boundary.
+    pub(super) fn samples<const LAYERS: usize>(
+        self,
+        noise: &BlendedNoise,
+        x: i32,
+        z: i32,
+    ) -> [f64; LAYERS] {
+        let (x, z) = (f64::from(x), f64::from(z));
+        let height = |layer: usize| (layer * self.height) as f64;
+        let mut samples = [0.0; LAYERS];
+        let (batches, tail) = samples.as_chunks_mut::<4>();
+        for (i, batch) in batches.iter_mut().enumerate() {
+            let y = f64x4::from_array(std::array::from_fn(|lane| height(i * 4 + lane)));
+            *batch = noise.sample_java_4(x, y, z).to_array();
+        }
+        for (i, sample) in tail.iter_mut().enumerate() {
+            *sample = noise.sample_java(x, height(batches.len() * 4 + i), z);
+        }
+        samples
+    }
+
     /// `each(x, y, z, density)` for every block of a chunk, `x` and `z` inside
     /// it. `corner(x, z)` gives the samples above a block column, from y 0.
     pub(super) fn chunk<const LAYERS: usize>(
@@ -45,14 +68,13 @@ impl Cells {
         x: i32,
         z: i32,
         corner: impl Fn(i32, i32) -> [f64; LAYERS],
-    ) -> Vec<f64> {
+    ) -> impl ExactSizeIterator<Item = f64> + DoubleEndedIterator {
         let width = self.width as i32;
         let (in_x, in_z) = (x.rem_euclid(width), z.rem_euclid(width));
         let (x, z) = (x - in_x, z - in_z);
         let cell =
             [(0, 0), (width, 0), (0, width), (width, width)].map(|(dx, dz)| corner(x + dx, z + dz));
         self.between(cell.each_ref(), in_x as usize, in_z as usize)
-            .collect()
     }
 
     /// The densities of a column inside a cell, whose corners are given in the
@@ -62,7 +84,7 @@ impl Cells {
         corners: [&[f64; LAYERS]; 4],
         in_x: usize,
         in_z: usize,
-    ) -> impl Iterator<Item = f64> + use<LAYERS> {
+    ) -> impl ExactSizeIterator<Item = f64> + DoubleEndedIterator + use<LAYERS> {
         let part = |blocks: usize, of: usize| blocks as f64 / of as f64;
         let lerp = |t: f64, a: f64, b: f64| a + t * (b - a);
         let (tx, tz) = (part(in_x, self.width), part(in_z, self.width));

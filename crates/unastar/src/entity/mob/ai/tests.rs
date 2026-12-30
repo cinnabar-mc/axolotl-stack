@@ -544,19 +544,12 @@ fn spread_out_push_work_budget() {
     let pushers: Vec<_> = (0..1024)
         .map(|i| {
             let centre = DVec3::X * (f64::from(i / 2) * 16.0 + f64::from(i % 2) * 0.5);
-            super::Pusher {
-                entity: Some(Entity::PLACEHOLDER),
-                aabb: Aabb::from_feet(centre, 0.6, 1.8),
-                centre,
-                pushable: true,
-                ball: false,
-                steady: false,
-            }
+            crowd_member(centre)
         })
         .collect();
     let mut impulses = Vec::new();
     OVERLAP_TESTS.set(0);
-    super::push_apart(&pushers, &mut Vec::new(), &mut impulses);
+    super::push_apart(&pushers, &mut super::PushGrid::default(), &mut impulses);
     assert_eq!(OVERLAP_TESTS.get(), pushers.len());
     assert_eq!(impulses.len(), pushers.len());
     for pair in impulses.chunks_exact(2) {
@@ -597,11 +590,11 @@ fn pushes_of_every_pair(pushers: &[super::Pusher]) -> Vec<DVec3> {
 fn the_push_sweep_gives_the_pushes_of_every_pair() {
     use rand::Rng;
     let mut random = EntityRandom::seeded(41).0;
-    let (mut ends, mut impulses) = (Vec::new(), Vec::new());
+    let (mut grid, mut impulses) = (super::PushGrid::default(), Vec::new());
     let mut pushed = 0;
     for round in 0..400 {
         let spread = [0.0, 0.3, 4.0, 40.0, 4000.0][round % 5];
-        let mut pushers: Vec<super::Pusher> = (0..random.gen_range(2..120))
+        let pushers: Vec<super::Pusher> = (0..random.gen_range(2..120))
             .map(|_| {
                 let mut along = || match random.gen_range(0..4) {
                     // On a grid, so that boxes touch and share their ends.
@@ -620,13 +613,16 @@ fn the_push_sweep_gives_the_pushes_of_every_pair() {
                 }
             })
             .collect();
-        pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
-        super::push_apart(&pushers, &mut ends, &mut impulses);
-        let bits = |pushes: &[DVec3]| -> Vec<[u64; 3]> {
-            let bits = |push: &DVec3| push.to_array().map(f64::to_bits);
-            pushes.iter().map(bits).collect()
-        };
-        assert_eq!(bits(&impulses), bits(&pushes_of_every_pair(&pushers)));
+        super::push_apart(&pushers, &mut grid, &mut impulses);
+        let mut order: Vec<_> = (0..pushers.len()).collect();
+        order.sort_by(|&i, &j| pushers[i].aabb.min.x.total_cmp(&pushers[j].aabb.min.x));
+        let sorted: Vec<_> = order.iter().map(|&i| pushers[i]).collect();
+        for (i, expected) in order.into_iter().zip(pushes_of_every_pair(&sorted)) {
+            assert_eq!(
+                impulses[i].to_array().map(f64::to_bits),
+                expected.to_array().map(f64::to_bits)
+            );
+        }
         pushed += impulses.iter().filter(|push| **push != DVec3::ZERO).count();
     }
     assert!(pushed > 1000, "{pushed} pushes");
@@ -807,16 +803,109 @@ fn explosion_crowd_only_visits_pushable_recipients() {
         };
         512
     ];
-    let (mut ends, mut impulses) = (Vec::new(), Vec::new());
+    let (mut grid, mut impulses) = (super::PushGrid::default(), Vec::new());
     super::PUSH_VISITS.set(0);
-    super::push_apart(&pushers, &mut ends, &mut impulses);
+    super::push_apart(&pushers, &mut grid, &mut impulses);
     assert_eq!(super::PUSH_VISITS.get(), 0);
     let last = pushers.last_mut().unwrap();
     last.pushable = true;
     last.centre = DVec3::X * 0.5;
     last.aabb = Aabb::from_feet(last.centre, 0.6, 1.8);
-    super::push_apart(&pushers, &mut ends, &mut impulses);
+    super::push_apart(&pushers, &mut grid, &mut impulses);
     assert_eq!(super::PUSH_VISITS.get(), pushers.len());
     assert_eq!(impulses, pushes_of_every_pair(&pushers));
     assert!(impulses.last().unwrap().x > 0.0);
+}
+
+fn crowd_member(centre: DVec3) -> super::Pusher {
+    super::Pusher {
+        entity: Some(Entity::PLACEHOLDER),
+        aabb: Aabb::from_feet(centre, 0.6, 1.8),
+        centre,
+        pushable: true,
+        ball: false,
+        steady: false,
+    }
+}
+
+/// Compare X-ordered crowds against all directed pairs before checking work.
+fn check_push_visits(pushers: &[super::Pusher], limit: usize) -> Vec<DVec3> {
+    let mut impulses = Vec::new();
+    super::PUSH_VISITS.set(0);
+    super::push_apart(pushers, &mut super::PushGrid::default(), &mut impulses);
+    let visits = super::PUSH_VISITS.get();
+    assert_eq!(impulses.len(), pushers.len());
+    for (actual, expected) in impulses.iter().zip(pushes_of_every_pair(pushers)) {
+        assert_eq!(
+            actual.to_array().map(f64::to_bits),
+            expected.to_array().map(f64::to_bits)
+        );
+    }
+    assert!(visits <= limit, "{visits} visits exceed {limit}");
+    impulses
+}
+
+/// Pairs along Z share their entire X interval, even in shuffled spawn order.
+#[test]
+fn aligned_push_work_budget() {
+    let pushers: Vec<_> = (0..2048)
+        .map(|i| {
+            let z = f64::from((i * 733 % 1024) - 512) * 16.0;
+            crowd_member(DVec3::Z * (z + if i < 1024 { -0.25 } else { 0.25 }))
+        })
+        .collect();
+    let impulses = check_push_visits(&pushers, 2 * pushers.len());
+    assert!(impulses.iter().all(|p| p.z != 0.0));
+}
+
+/// A stack cannot move itself, but each member still exchanges pushes with a neighbour.
+#[test]
+fn stacked_push_work_budget() {
+    let mut pushers = vec![crowd_member(DVec3::ZERO); 1024];
+    pushers.insert(0, crowd_member(-DVec3::X * 0.5));
+    let impulses = check_push_visits(&pushers, 3 * pushers.len());
+    assert!(impulses[1].x > 0.0 && impulses[0].x < 0.0);
+}
+
+#[test]
+fn interleaved_push_work_budget() {
+    let mut pushers = vec![crowd_member(DVec3::ZERO); 1024];
+    pushers.insert(512, crowd_member(-DVec3::Z * 0.5));
+    let impulses = check_push_visits(&pushers, 3 * pushers.len());
+    assert!(impulses[0].z > 0.0 && impulses[512].z < 0.0);
+}
+
+#[test]
+fn separated_stacks_push_work_budget() {
+    let pushers: Vec<_> = (0..2048)
+        .map(|i| {
+            let x = if i % 4 < 2 { 0.0 } else { -0.0 };
+            crowd_member(DVec3::new(x, 0.0, -2.0 * f64::from(i % 2)))
+        })
+        .collect();
+    let impulses = check_push_visits(&pushers, 2 * pushers.len());
+    assert!(impulses.iter().all(|&p| p == DVec3::ZERO));
+}
+
+#[test]
+fn shared_push_bounds_still_filter_each_member() {
+    let neighbour = crowd_member(DVec3::new(0.5, 0.0, 2.0));
+    let narrow = crowd_member(DVec3::new(2.0, 0.0, 2.0));
+    let mut wide = narrow;
+    wide.aabb = Aabb::from_feet(wide.centre, 2.5, 1.8);
+    let impulses = check_push_visits(&[neighbour, wide, narrow], 9);
+    assert!(impulses[0].x < 0.0 && impulses[1].x > 0.0);
+    assert_eq!(impulses[2], DVec3::ZERO);
+}
+
+/// Two rows share a cell. The left row only needs the first X bound of the right row.
+#[test]
+fn ordered_cell_push_work_budget() {
+    let pushers: Vec<_> = [0.5, 3.5]
+        .into_iter()
+        .flat_map(|x| {
+            (0..32).map(move |z| crowd_member(DVec3::new(x, 0.0, 0.5 + f64::from(z) / 10.0)))
+        })
+        .collect();
+    check_push_visits(&pushers, 32 * (33 + 64));
 }

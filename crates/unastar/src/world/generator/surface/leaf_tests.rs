@@ -372,8 +372,8 @@ impl NoiseSource for Context {
         self.noise(noise.params().name)
     }
 
-    fn sample_4(&self, _: NoiseRef, _: f64x4, _: f64x4, _: f64x4) -> f64x4 {
-        unreachable!("not read by the surface pass")
+    fn sample_4(&self, noise: NoiseRef, _: f64x4, _: f64x4, _: f64x4) -> f64x4 {
+        f64x4::splat(self.noise(noise.params().name))
     }
 
     fn sample_end_islands(&self, _: i32, _: i32) -> f64 {

@@ -105,6 +105,24 @@ pub struct TargetStates {
     retaliated_for: Option<u64>,
 }
 
+/// A scan keeps only distance, encounter order and identity until a goal tests the actor.
+#[derive(Default)]
+pub(super) struct TargetSearch(Vec<(f64, usize, Entity)>);
+
+impl TargetSearch {
+    /// An earlier mob may already have teleported since the nearby snapshot.
+    fn order(&mut self, world: &World, feet: DVec3, actors: impl Iterator<Item = Entity>) {
+        self.0.clear();
+        self.0
+            .extend(actors.enumerate().filter_map(|(order, entity)| {
+                let pos = world.get::<Position>(entity)?.0;
+                Some((pos.distance_squared(feet), order, entity))
+            }));
+        self.0
+            .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    }
+}
+
 /// An actor as the target goals see it.
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate {
@@ -438,20 +456,21 @@ impl GoalContext<'_> {
             f64::from(height),
             f64::from(range),
         ));
-        let mut candidates: Vec<Candidate> = self
+        let actors = self
             .nearby
             .players_within(feet, f64::from(range) + f64::from(height))
             .map(|p| p.entity)
             .chain(self.nearby.mobs_in(area).map(|m| m.entity))
-            .filter_map(|entity| Candidate::of(self.world, entity))
-            .filter(|c| c.aabb.intersects(&area))
-            .collect();
-        candidates.sort_by(|a, b| {
-            a.pos
-                .distance_squared(feet)
-                .total_cmp(&b.pos.distance_squared(feet))
-        });
-        for candidate in candidates {
+            .filter(|&entity| entity != self.entity);
+        self.targets.order(self.world, feet, actors);
+        for i in 0..self.targets.0.len() {
+            let entity = self.targets.0[i].2;
+            let Some(candidate) = Candidate::of(self.world, entity) else {
+                continue;
+            };
+            if !candidate.aabb.intersects(&area) {
+                continue;
+            }
             let Some(index) = self.can_attack(&goal.base, &candidate, false) else {
                 continue;
             };
@@ -846,4 +865,43 @@ pub(crate) fn untargetable_player(world: &World, player: Entity) -> bool {
             .copied()
             .unwrap_or_default()
             == Difficulty::Peaceful
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::components::Rotation;
+    use crate::entity::mob::ai::nearby::{Nearby, PlayerView};
+
+    /// Chunk order breaks ties, but a move after the snapshot changes the nearest actor.
+    #[test]
+    fn target_distance_uses_live_positions_and_preserves_encounter_order() {
+        let mut world = World::new();
+        let mut nearby = Nearby::default();
+        let actors: Vec<_> = (0..512)
+            .map(|i| {
+                let eye = DVec3::new(if i % 2 == 0 { 16.0 } else { -16.0 }, 2.0, 0.0);
+                let entity = world.spawn((Player, Position(eye))).id();
+                PlayerView::new(entity, eye, &Rotation::default())
+            })
+            .collect();
+        nearby.rebuild(actors.iter().copied(), std::iter::empty());
+        let scan = || nearby.players_within(DVec3::ZERO, 32.0).map(|p| p.entity);
+        let mut search = TargetSearch::default();
+        search.order(&world, DVec3::ZERO, scan());
+        let mut expected: Vec<_> = actors
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .chain(actors.iter().step_by(2))
+            .map(|p| p.entity)
+            .collect();
+        assert!(search.0.iter().map(|t| t.2).eq(expected.iter().copied()));
+
+        let moved = expected.pop().unwrap();
+        world.get_mut::<Position>(moved).unwrap().0 = DVec3::Y;
+        expected.insert(0, moved);
+        search.order(&world, DVec3::ZERO, scan());
+        assert!(search.0.iter().map(|t| t.2).eq(expected));
+    }
 }

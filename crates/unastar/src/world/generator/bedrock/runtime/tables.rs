@@ -8,7 +8,8 @@ use unastar_bedrock_codegen::blocks::{BlockPalette, IdSet, StateValue, parse_des
 use unastar_bedrock_codegen::ir::{self, Biome, Feature, Obj, Scatter};
 use unastar_bedrock_codegen::model::{Dimension, Model};
 use unastar_bedrock_codegen::molang::Expr;
-use unastar_bedrock_codegen::runtime::{self, TemplateFeature, Unbound, Worldgen};
+use unastar_bedrock_codegen::runtime::{self, TemplateFeature, Unbound, Version};
+use unastar_bedrock_codegen::structures::Template;
 use unastar_data::blocks::{ALL_BLOCKS, BlockId, StateValue as Value};
 use unastar_noise::block_class;
 
@@ -174,10 +175,14 @@ impl Replacements {
 }
 
 pub(super) struct Tables {
-    pub data: Worldgen,
+    pub version: Option<Version>,
+    pub digest: [u8; 32],
+    pub templates: Vec<Template>,
+    pub default_biomes: [u16; Dimension::ALL.len()],
     pub rules: Vec<Rule>,
     pub features: Vec<Placement>,
-    biomes: Vec<Option<usize>>,
+    biomes: Vec<Biome>,
+    biome_indices: Vec<Option<usize>>,
 }
 
 pub(super) struct Rule {
@@ -236,6 +241,32 @@ pub(in crate::world::generator) fn read_packs(path: &Path) -> Result<Unbound, St
     packs().map_err(|e| e.to_string())
 }
 
+/// Keep only shapes used by placement, sharing one index across features.
+fn bound_templates(
+    source: Vec<Template>,
+    features: &mut [Placement],
+) -> anyhow::Result<Vec<Template>> {
+    let mut indices = BTreeMap::new();
+    for feature in features.iter() {
+        if let Placement::Template(t, _) = feature {
+            indices.insert(usize::from(t.template), 0);
+        }
+    }
+    let mut templates = Vec::with_capacity(indices.len());
+    for (i, shape) in source.into_iter().enumerate() {
+        if let Some(index) = indices.get_mut(&i) {
+            *index = u16::try_from(templates.len())?;
+            templates.push(shape);
+        }
+    }
+    for feature in features {
+        if let Placement::Template(t, _) = feature {
+            t.template = indices[&usize::from(t.template)];
+        }
+    }
+    Ok(templates)
+}
+
 impl Tables {
     /// Store typed operations and numeric targets. Chunk workers never traverse JSON.
     pub(super) fn bind(packs: Unbound) -> anyhow::Result<Self> {
@@ -244,13 +275,13 @@ impl Tables {
             .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
         let data = packs.bind(&ids)?;
         let m = &data.model;
-        let mut biomes = Vec::new();
+        let mut biome_indices = Vec::new();
         for (index, biome) in m.biomes.iter().enumerate() {
             let id = usize::from(biome.id);
-            if id >= biomes.len() {
-                biomes.resize(id + 1, None);
+            if id >= biome_indices.len() {
+                biome_indices.resize(id + 1, None);
             }
-            biomes[id] = Some(index);
+            biome_indices[id] = Some(index);
         }
         let indices: HashMap<_, _> = m
             .features
@@ -259,7 +290,7 @@ impl Tables {
             .map(|(i, k)| (k.as_str(), i))
             .collect();
         let lookup = |key: &str| indices.get(key).copied().unwrap_or(indices.len());
-        let mut features = Vec::new();
+        let mut features = Vec::with_capacity(indices.len() + 1);
         let mut unsupported = BTreeMap::new();
         for feature in m.features.values() {
             let op = bind(m, feature, &lookup)?;
@@ -271,7 +302,14 @@ impl Tables {
         features.push(Placement::Unavailable);
         let mut rules = Vec::new();
         let mut unavailable = 0;
+        let mut default_biomes = [0; Dimension::ALL.len()];
         for dimension in Dimension::ALL {
+            let fallback = m.biomes_in(dimension).next().unwrap_or(&m.biomes[0]);
+            default_biomes[dimension as usize] = m
+                .biomes_in(dimension)
+                .find(|b| b.id == crate::world::chunk::DEFAULT_BIOME_ID as u16)
+                .unwrap_or(fallback)
+                .id;
             let mut active = m.active_rules_in(dimension);
             active.sort_by_key(|r| r.pass);
             for r in active {
@@ -296,23 +334,35 @@ impl Tables {
                 });
             }
         }
-        tracing::info!(version=?data.version, biomes=m.biomes.len(), rules=rules.len(), features=m.features.len(), templates=m.structures.templates.len(), "Loaded BDS world generation");
         if !unsupported.is_empty() || unavailable > 0 || !data.unbound_biomes.is_empty() {
             tracing::warn!(?unsupported, skipped_rules=unavailable, unbound_biomes=?data.unbound_biomes.iter().map(|b| &b.identifier).collect::<Vec<_>>(),"BDS definitions without runtime bindings");
         }
+        let templates = bound_templates(data.model.structures.templates, &mut features)?;
+        tracing::info!(
+            version = ?data.version,
+            biomes = data.model.biomes.len(),
+            rules = rules.len(),
+            features = data.model.features.len(),
+            templates = templates.len(),
+            "Loaded BDS world generation"
+        );
         Ok(Self {
-            data,
+            version: data.version,
+            digest: data.digest,
+            templates,
+            biomes: data.model.biomes,
+            default_biomes,
+            biome_indices,
             features,
             rules,
-            biomes,
         })
     }
 
     /// The biome from the winning pack, if the server can address it.
     pub(super) fn biome(&self, id: u16) -> Option<&Biome> {
-        self.biomes
+        self.biome_indices
             .get(usize::from(id))?
-            .map(|i| &self.data.model.biomes[i])
+            .map(|i| &self.biomes[i])
     }
 }
 

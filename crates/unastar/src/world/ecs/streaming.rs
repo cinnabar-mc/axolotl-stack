@@ -22,7 +22,7 @@
 //! by every player and every sub-chunk answer; an edited chunk is re-encoded
 //! the next time it is sent or requested.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -617,10 +617,11 @@ impl SendWindow {
 // Background loads: storage reads, generation, encoding
 // =============================================================================
 
-/// Storage reads in flight at once. A stored column reads and decodes in a
-/// few milliseconds on the blocking pool, but a finished read is only picked
-/// up on the next tick, so this bounds stored columns per tick: 256 covers a
-/// radius-12 view in three ticks without flooding the blocking pool.
+/// Stop starting columns once this tick has spent this long applying loads.
+pub(super) const SPAWN_BUDGET: Duration = Duration::from_millis(4);
+
+/// Reads and ready columns without a generation slot share this limit.
+/// At full speed a radius-12 view takes three ticks.
 pub const MAX_STORAGE_READS: usize = 256;
 
 /// Columns a dimension has generating, waiting for it or generated but not
@@ -797,7 +798,7 @@ pub struct LoadedColumn {
     pub encoded: Option<Arc<EncodedColumn>>,
     pub stored: bool,
     /// Its place among [`MAX_GENERATIONS_AHEAD`], if the pool made it.
-    _ahead: Option<Slot>,
+    ahead: Option<Slot>,
 }
 
 /// What became of asking the pool for a column.
@@ -850,6 +851,7 @@ pub struct ColumnLoads {
     /// Finished columns not yet spawned (the tick spawns them within a time
     /// budget).
     ready: std::collections::VecDeque<LoadedColumn>,
+    ready_reads: usize, // Ready columns without a generation slot.
     state: HashMap<(i32, i32), LoadState>,
     /// Load changes since the last streaming pass.
     pub(super) changed: Vec<(i32, i32)>,
@@ -860,7 +862,7 @@ pub struct ColumnLoads {
     ahead: Arc<AtomicUsize>,
     /// Columns [`request_column`](super::systems::request_column) waits for,
     /// outside every view.
-    requested: HashSet<(i32, i32)>,
+    requested: BTreeSet<(i32, i32)>,
     /// Columns dropped from the pool's queue whose load has not ended yet.
     cancelled: HashSet<(i32, i32)>,
     saves: usize,
@@ -891,12 +893,13 @@ impl ColumnLoads {
             rx,
             deferred: Vec::new(),
             ready: std::collections::VecDeque::new(),
+            ready_reads: 0,
             state: HashMap::new(),
             changed: Vec::new(),
             reads: 0,
             generating: Arc::new(AtomicUsize::new(0)),
             ahead: Arc::new(AtomicUsize::new(0)),
-            requested: HashSet::new(),
+            requested: BTreeSet::new(),
             cancelled: HashSet::new(),
             saves: 0,
             held: Vec::new(),
@@ -928,6 +931,11 @@ impl ColumnLoads {
         self.reads
     }
 
+    /// Keep inline and stored columns charged until the tick takes them.
+    pub(super) fn available_reads(&self) -> usize {
+        MAX_STORAGE_READS.saturating_sub(self.reads + self.ready_reads)
+    }
+
     pub fn generations_in_flight(&self) -> usize {
         self.generating.load(Ordering::Acquire)
     }
@@ -955,6 +963,7 @@ impl ColumnLoads {
             && self.generations_in_flight() == 0
             && self.saves == 0
             && self.ready.is_empty()
+            && self.requested.is_empty()
     }
 
     /// Collects finished loads (non-blocking); failures are logged for
@@ -962,9 +971,8 @@ impl ColumnLoads {
     pub fn drain(&mut self, dimension: i32) -> DrainedLoads {
         let mut drained = DrainedLoads::default();
         self.drains += 1;
-        let deferred = std::mem::take(&mut self.deferred);
-        let received = std::iter::from_fn(|| self.rx.try_recv().ok()).collect::<Vec<_>>();
-        for event in deferred.into_iter().chain(received) {
+        let mut deferred = std::mem::take(&mut self.deferred).into_iter();
+        while let Some(event) = deferred.next().or_else(|| self.rx.try_recv().ok()) {
             match event {
                 LoadEvent::Ready {
                     pos,
@@ -976,12 +984,13 @@ impl ColumnLoads {
                     self.finish(pos);
                     self.retries.remove(&pos);
                     self.state.insert(pos, LoadState::Ready);
+                    self.ready_reads += usize::from(ahead.is_none());
                     self.ready.push_back(LoadedColumn {
                         pos,
                         column: *column,
                         encoded,
                         stored,
-                        _ahead: ahead,
+                        ahead,
                     });
                 }
                 LoadEvent::Missing(pos) => {
@@ -1027,9 +1036,23 @@ impl ColumnLoads {
         drained
     }
 
+    /// Check the deadline before taking a column so the next tick resumes at the same head.
+    pub(super) fn ready_to_spawn(
+        &mut self,
+        mut elapsed: impl FnMut() -> Duration,
+    ) -> impl Iterator<Item = LoadedColumn> {
+        std::iter::from_fn(move || {
+            if self.ready.is_empty() || elapsed() >= SPAWN_BUDGET {
+                return None;
+            }
+            self.next_ready()
+        })
+    }
+
     /// The next finished column to spawn, oldest first.
     pub fn next_ready(&mut self) -> Option<LoadedColumn> {
         let loaded = self.ready.pop_front()?;
+        self.ready_reads -= usize::from(loaded.ahead.is_none());
         self.requested.remove(&loaded.pos);
         if self.state.get(&loaded.pos) == Some(&LoadState::Ready) {
             self.changed.push(loaded.pos);
@@ -1208,14 +1231,16 @@ impl ColumnLoads {
     /// failed column is asked for again only after it left every view.
     pub fn forget_unwanted(&mut self, mut wanted: impl FnMut((i32, i32)) -> bool) {
         self.state.retain(|&pos, state| {
-            let keep = !matches!(state, LoadState::Missing | LoadState::Failed) || wanted(pos);
+            let keep = !matches!(state, LoadState::Missing | LoadState::Failed)
+                || self.requested.contains(&pos)
+                || wanted(pos);
             if !keep {
                 self.changed.push(pos);
             }
             keep
         });
-        self.retries.retain(|&pos, _| wanted(pos));
-        self.requested.retain(|pos| self.state.contains_key(pos));
+        self.retries
+            .retain(|pos, _| self.requested.contains(pos) || wanted(*pos));
     }
 
     /// Keeps the load of `pos` going although no player views it.
@@ -1223,12 +1248,14 @@ impl ColumnLoads {
         self.requested.insert(pos);
     }
 
-    /// The requested columns that are not stored and still wait for room.
-    pub(super) fn requested_missing(&self) -> Vec<(i32, i32)> {
-        let missing = |pos: &&(i32, i32)| self.state(**pos) == Some(LoadState::Missing);
-        let mut columns: Vec<_> = self.requested.iter().filter(missing).copied().collect();
-        columns.sort_unstable();
-        columns
+    /// A synchronous load may have filled a request while it waited for admission.
+    pub(super) fn requests(
+        &mut self,
+        manager: &ChunkManager,
+    ) -> impl Iterator<Item = ((i32, i32), Option<LoadState>)> {
+        self.requested
+            .retain(|&(x, z)| !manager.contains_coords(x, z));
+        self.requested.iter().map(|&pos| (pos, self.state(pos)))
     }
 
     /// Orders the columns waiting for the pool by `rank`, requested ones first,
@@ -1331,6 +1358,7 @@ impl ColumnLoads {
     ) -> Admission {
         let Some(pool) = manager.generation_pool() else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
+            self.requested.remove(&pos);
             return Admission::Unavailable;
         };
         let Some(slots) = PoolSlots::take(&self.ahead, &self.generating, usize::MAX) else {
@@ -1340,6 +1368,7 @@ impl ColumnLoads {
         let encoding = ids.into().map(|ids| self.encoding(ids));
         let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
+            self.requested.remove(&pos);
             return Admission::Unavailable;
         };
         let tx = self.tx.clone();
@@ -2291,6 +2320,63 @@ mod tests {
         let damaged = StorageError::Deserialization("bad palette".into());
         fail(&mut loads, (2, 2), damaged);
         assert_eq!(ticks_until_retry(&mut loads), None);
+    }
+
+    /// A deferred column keeps its place and its slot across a spawn deadline.
+    #[test]
+    fn spawn_budget_preserves_fifo_and_pool_slots() {
+        let mut loads = ColumnLoads::default();
+        for x in 0..3 {
+            let event = LoadEvent::Ready {
+                pos: (x, 0),
+                column: Box::new(ChunkColumn::new(Chunk::new(x, 0))),
+                encoded: None,
+                stored: x != 1,
+                ahead: (x == 1).then(|| Slot::take(&loads.ahead, MAX_GENERATIONS_AHEAD).unwrap()),
+            };
+            if x == 0 {
+                loads.deferred.push(event);
+            } else {
+                loads.tx.send(event).unwrap();
+            }
+        }
+        loads.drain(0);
+        assert_eq!(loads.available_reads(), MAX_STORAGE_READS - 2);
+        let mut times = [SPAWN_BUDGET - Duration::from_nanos(1), SPAWN_BUDGET].into_iter();
+        let first: Vec<_> = loads
+            .ready_to_spawn(|| times.next().unwrap())
+            .map(|c| c.pos)
+            .collect();
+        assert_eq!(first, [(0, 0)]);
+        assert_eq!(loads.state((1, 0)), Some(LoadState::Ready));
+        assert_eq!(loads.generations_ahead(), 1);
+        assert_eq!(loads.available_reads(), MAX_STORAGE_READS - 1);
+        let rest: Vec<_> = loads
+            .ready_to_spawn(|| Duration::ZERO)
+            .map(|c| c.pos)
+            .collect();
+        assert_eq!(rest, [(1, 0), (2, 0)]);
+        assert_eq!(loads.generations_ahead(), 0);
+        assert_eq!(loads.available_reads(), MAX_STORAGE_READS);
+    }
+
+    #[test]
+    fn unavailable_generation_releases_a_pending_request() {
+        use crate::world::ecs::{ColumnRequest, request_column};
+
+        let pos = (3, 4);
+        let mut loads = ColumnLoads::default();
+        loads.state.insert(pos, LoadState::Missing);
+        loads.request(pos);
+        let mut world = World::new();
+        world.insert_resource(loads);
+        world.insert_resource(StreamStats::default());
+        world.insert_resource(ChunkManager::new(
+            crate::world::WorldConfig::void_spawn_platform(1),
+        ));
+
+        assert_eq!(request_column(&mut world, pos), ColumnRequest::Failed);
+        assert!(world.resource::<ColumnLoads>().is_idle());
     }
 
     #[test]
