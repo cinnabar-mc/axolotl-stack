@@ -111,12 +111,14 @@ impl Cells {
     fn within(&self, min: DVec3, max: DVec3) -> impl Iterator<Item = usize> + '_ {
         let (x0, z0) = cell(min);
         let (x1, z1) = cell(max);
-        (x0..=x1).flat_map(move |x| {
-            (z0..=z1).flat_map(move |z| {
-                let start = self.0.partition_point(|e| e.0 < (x, z));
-                let end = self.0.partition_point(|e| e.0 <= (x, z));
-                self.0[start..end].iter().map(|e| e.1 as usize)
-            })
+        // Each X row already holds the requested Z interval contiguously.
+        let rows = (!self.0.is_empty()).then_some(x0..=x1);
+        rows.into_iter().flatten().flat_map(move |x| {
+            let start = self.0.partition_point(|e| e.0 < (x, z0));
+            self.0[start..]
+                .iter()
+                .take_while(move |e| e.0 <= (x, z1))
+                .map(|e| e.1 as usize)
         })
     }
 }

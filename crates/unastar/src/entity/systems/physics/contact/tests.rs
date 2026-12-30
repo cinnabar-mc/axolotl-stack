@@ -53,7 +53,10 @@ impl Mob {
             0,
             LivingStep {
                 fallen: self.fall.distance,
-                ..LivingStep::default()
+                boxes: &mut Vec::new(),
+                effects: Default::default(),
+                swimming: false,
+                climbing: None,
             },
         );
         self.fall = self

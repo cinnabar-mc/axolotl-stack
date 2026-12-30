@@ -235,3 +235,68 @@ fn runtime_pack_retained_bytes() {
     );
     drop(runtime);
 }
+
+/// Disk keys keep their exact bytes and allocate only the returned buffer.
+#[test]
+fn leveldb_key_work_budget() {
+    use unastar::storage;
+    use unastar::world::ChunkPos;
+
+    /// Count only the builder, excluding construction of the expected bytes.
+    fn check(make: impl FnOnce() -> Vec<u8>, expected: &[u8]) {
+        ALLOCATIONS.set(0);
+        let key = std::hint::black_box(make());
+        let allocations = ALLOCATIONS.get();
+        assert_eq!(key, expected);
+        assert_eq!(allocations, 1, "key {key:?}");
+    }
+
+    let pos = ChunkPos::new(-7, -259);
+    for dim in [0_i32, 1, 2] {
+        let mut index = [pos.x.to_le_bytes(), pos.z.to_le_bytes()].concat();
+        if dim != 0 {
+            index.extend_from_slice(&dim.to_le_bytes());
+        }
+        let prefix = index.as_slice();
+        check(|| storage::chunk_prefix(pos, dim), prefix);
+        for y in -4_i8..20 {
+            check(
+                || storage::subchunk_key(pos, dim, y),
+                &[prefix, &[b'/', y as u8]].concat(),
+            );
+        }
+        let tagged = |tag| [prefix, &[tag]].concat();
+        check(|| storage::version_key(pos, dim), &tagged(b','));
+        check(|| storage::biome_key(pos, dim), &tagged(b'+'));
+        check(|| storage::finalisation_key(pos, dim), &tagged(b'6'));
+        check(|| storage::block_entities_key(pos, dim), &tagged(b'1'));
+        check(|| storage::bds_structures_key(pos, dim), &tagged(b'w'));
+        for tag in [b'v', b'-', b'2'] {
+            check(|| storage::chunk_key(pos, dim, &[tag]), &tagged(tag));
+        }
+        let named = |name: &[u8]| [name, prefix].concat();
+        check(
+            || storage::structures_key(pos, dim),
+            &named(b"unastar_structures"),
+        );
+        check(|| storage::of_bds_key(pos, dim), &named(b"unastar_of_bds"));
+        check(
+            || storage::unshaped_key(pos, dim),
+            &named(b"unastar_unshaped"),
+        );
+        check(|| storage::entity_ids_key(pos, dim), &named(b"digp"));
+
+        ALLOCATIONS.set(0);
+        let ticks = std::hint::black_box(storage::pending_ticks_keys(pos, dim));
+        assert_eq!(ALLOCATIONS.get(), 2);
+        assert_eq!(ticks, [b'3', b':'].map(tagged));
+    }
+    for id in 1_u32..=128 {
+        let unique_id = -(1_i64 << 32) + i64::from(id);
+        let expected = [1_u32.to_be_bytes(), id.to_be_bytes()].concat();
+        check(
+            || storage::entity_data_key(storage::actor_key(unique_id)),
+            &[b"actorprefix", expected.as_slice()].concat(),
+        );
+    }
+}
