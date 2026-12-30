@@ -83,7 +83,7 @@ player_idle_timeout = 0
 online_mode = true
 # Allow legacy JWT chains (self-signed/guest). Required for stress testing.
 allow_legacy_auth = true
-# Enable encryption handshake. Set to false for debugging.
+# Retained for compatibility. NetherNet always encrypts traffic with DTLS.
 encryption_enabled = true
 # Require clients to accept the world's resource packs, which are listed in
 # `worlds/<level_name>/world_resource_packs.json` as on BDS (docs/guides/packs.md).

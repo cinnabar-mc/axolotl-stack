@@ -238,13 +238,17 @@ A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connec
 - **WHEN** a valid token is sent by a client that does not hold its key
 - **THEN** its handshake reply fails the checksum, the identity stays `AwaitingKeyProof`, and the join times out at the login deadline
 
-#### Scenario: Game security without encryption
-- **WHEN** online authentication on a `Security::Game` connection reaches the handshake with encryption disabled
+#### Scenario: Legacy framing without encryption
+- **WHEN** a `Security::Game` connection with `Framing::RakNet` has encryption disabled and the online identity still awaits key proof after checking the transport key
 - **THEN** it fails with `AuthError::OnlineModeRequiresEncryption`
 
 #### Scenario: Transport-proven key
-- **WHEN** encryption is off on a message transport that does not encrypt by itself
-- **THEN** the identity is `Authenticated` only if the transport-proven key equals the login's key, else `Unauthenticated`
+- **WHEN** a `Security::Game` connection with encryption disabled proves the online login's key through its transport
+- **THEN** the identity becomes `Authenticated` regardless of framing
+
+#### Scenario: Unprefixed messages without proof
+- **WHEN** an unprefixed `Security::Game` connection with encryption disabled cannot prove the online login's key
+- **THEN** the login continues with an `Unauthenticated` identity
 
 Evidence: crates/jolyne/src/auth/types.rs (`Trust`, `ValidatedIdentity`), crates/jolyne/src/proto/server.rs (`Authenticated::start_encryption`, `ServerEncryption`), crates/jolyne/src/listener.rs, crates/jolyne/src/proto/tests.rs (`online_identity_is_authenticated_only_after_the_encryption_handshake`, `replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline`, `online_mode_without_encryption_is_refused_on_raknet`, `unencrypted_online_login_trusts_only_a_transport_proven_key`), crates/jolyne/src/auth/security_tests.rs (`online_identity_carries_playfab_and_title_ids`)
 

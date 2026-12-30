@@ -63,7 +63,7 @@ Minecraft client captures (`tests/captures/real-client`) against a Vanilla
 `RaknetStream`, through the recording relay of `examples/raknet_capture`, and
 compares wire layouts and timing. Captures are recorded with `tools/client-diff/raknet/capture.ps1`
 (BDS) and `tools/client-diff/real-client/capture.ps1` (the Minecraft client);
-see [tools/client-diff/raknet/README.md](../../tools/client-diff/raknet/README.md).
+see [tools/client-diff/raknet/README.md](../tools/client-diff/raknet/README.md).
 A differential test against go-raknet `6124f52` checks what go-raknet and
 Mojang share (wire layouts, datagram flags, the 10 ms ACK delay, NAKs of
 revealed gaps; needs Go):

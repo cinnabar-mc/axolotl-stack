@@ -3,6 +3,10 @@
 //! (the one console event another process can send; closing the console and
 //! shutting the system down take the same path).
 
+#[path = "support/server_config.rs"]
+mod server_config;
+use server_config::write_config;
+
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -10,16 +14,6 @@ use std::time::{Duration, Instant};
 
 /// A debug build takes a while to load its registries.
 const DEADLINE: Duration = Duration::from_secs(120);
-
-const CONFIG: &str = r#"
-[server]
-bind_address = "127.0.0.1:0"
-online_mode = false
-
-[world.generator]
-kind = "void_spawn_platform"
-platform_radius_chunks = 1
-"#;
 
 /// The signals this process can send to a server it started.
 #[cfg(unix)]
@@ -107,7 +101,7 @@ fn a_stop_signal_saves_and_exits_cleanly() {
 
 fn stops_cleanly_on(signal: &str) {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("unastar.toml"), CONFIG).unwrap();
+    write_config(directory.path());
     let mut command = Command::new(env!("CARGO_BIN_EXE_unastar"));
     command
         .current_dir(directory.path())

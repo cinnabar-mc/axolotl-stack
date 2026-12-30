@@ -36,7 +36,7 @@ class ReportIsolation(unittest.TestCase):
             self.assertEqual(ours['rounds'], 3)
             self.assertEqual(next(row for row in summary['rows'] if row['implementation'] == 'go')['ns_per_op'], 100)
 
-    def test_cinnabar_and_contract_join_same_rounds_and_retain_tails(self):
+    def test_cinnabar_and_contract_join_same_codec_rounds(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             metadata = dict(utc='test', rounds=3, count=100, split_count=10, os='test',
@@ -47,9 +47,9 @@ class ReportIsolation(unittest.TestCase):
                 for side, implementation, ns in [('rust', 'rust-owned', 200),
                                                   ('cinnabar', 'cinnabar', 100),
                                                   ('go', 'go', 300)]:
-                    rows = [dict(area='loopback', name='4096', operation='echo',
+                    rows = [dict(area='codec', name='Text', operation='decode',
                                  implementation=implementation, ns_per_op=ns,
-                                 payload_bytes=4096, p50_us=1, p99_us=8, max_us=9)]
+                                 payload_bytes=4096, allocs_per_op=2)]
                     if side == 'cinnabar':
                         rows.append(dict(area='codec', name='Text', operation='decode',
                                          implementation='contract', ns_per_op=50))
@@ -64,7 +64,9 @@ class ReportIsolation(unittest.TestCase):
             self.assertEqual(contract['ns_per_op'], 50)
             self.assertEqual(contract['rounds'], 3)
             cinnabar = next(r for r in summary['rows'] if r['implementation'] == 'cinnabar')
-            self.assertEqual(cinnabar['max_us'], 9)
+            self.assertEqual(cinnabar['allocs_per_op'], 2)
+            self.assertIn('| Text | decode | 200.00 | — | 50.00 | 100.00 | 300.00 | — | contract |',
+                          (root / 'report.md').read_text())
 
 
 if __name__ == '__main__':

@@ -1,6 +1,9 @@
 //! Startup refuses a world whose resolved spawn lies outside `world.bounds`, instead
 //! of dropping every player into the all-air chunks there.
 
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::sync::Arc;
 
 use unastar::config::{SpawnRule, UnastarConfig};
@@ -12,7 +15,7 @@ fn startup_fails_when_the_world_spawn_is_outside_the_bounds() {
     // The runtime keeps worlds, players and plugins below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
     let mut config = UnastarConfig::default();
-    config.server.bind_address = "127.0.0.1:0".into();
+    config.server.bind_address = loopback::address().to_string();
     config.server.online_mode = false;
     // The void world's template spawn is at the origin, outside this rect.
     config.world = WorldConfig {

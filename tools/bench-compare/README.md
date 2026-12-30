@@ -24,7 +24,7 @@ Pop-Location
 ```
 
 `run.ps1` runs both suites by default. Use `-Area codec` for codec and batch rows or
-`-Area nethernet` for transport measurements. Each run writes a separate directory under
+`-Area nethernet` for transport measurements. Both suites share one build and write separate directories under
 `results/`. Use `-SkipBuild` to reuse the executables.
 
 ### NetherNet comparison
@@ -35,8 +35,7 @@ python tools/bench-compare/test_nethernet_report.py
 ```
 
 The NetherNet switch runs only NetherNet and appends/replaces its marked section
-in `report.md`, preserving the existing codec measurements. It requires at
-least five alternating rounds. This workload reserves logical CPU **0** for
+in `report.md`, preserving the existing codec measurements. Both suites accept 3–99 rounds. Use at least five for comparisons. This workload reserves logical CPU **0** for
 microbenchmarks, **16–23** for all three WebRTC loopback/interop implementations
 (eight workers), and **24–31** for builds (at most eight jobs). The loopback set
 uses E-cores on the measured i9-14900HX; the identical set is used for every

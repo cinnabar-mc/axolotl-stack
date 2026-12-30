@@ -53,7 +53,7 @@ openspec validate --all --strict                          # when openspec/ chang
 | `crates/valentine_gen` | Protocol generator. **Read [its AGENTS.md](crates/valentine_gen/AGENTS.md) before editing.** |
 | `crates/jolyne` | Protocol engine: login, encryption, compression, batching, state machine. |
 | `crates/tokio-nethernet` | NetherNet (WebRTC), the only live transport. |
-| `archive/tokio-raknet` | Archived and unused. Do not search or modify it. |
+| `archive/tokio-raknet`, `archive/tools`, `archive/raknet-spec` | Archived and unused. Do not search or modify these directories. |
 | `crates/axolotl-xbl` | Xbox Live / Minecraft services auth. |
 | `crates/axelerator` | Friend-broadcast gateway (NetherNet + Xbox sessions, then transfer). |
 | `crates/unastar` | The server. **Read [its AGENTS.md](crates/unastar/AGENTS.md) before editing.** |

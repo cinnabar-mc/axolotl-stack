@@ -31,6 +31,15 @@ pub trait RawListener: Unpin + Send {
 
     /// The bound socket address; `None` for transports without one (NetherNet).
     fn local_addr(&self) -> Option<SocketAddr>;
+
+    /// Publishes server status and optional advertised IPv4 and IPv6 ports.
+    fn publish_status(
+        &self,
+        _status: &ServerStatus,
+        _ports: Option<(u16, u16)>,
+    ) -> Result<(), JolyneError> {
+        Ok(())
+    }
 }
 
 /// A server listener yielding connections in the [`Handshake`] phase.
@@ -39,12 +48,15 @@ pub struct BedrockListener<L: RawListener> {
     config: Arc<BedrockListenerConfig>,
     slots: PlayerSlots,
     changes: tokio::sync::watch::Receiver<()>,
+    ports: Option<(u16, u16)>,
     status: Arc<dyn StatusProvider>,
     next_refresh: tokio::time::Instant,
     #[cfg(feature = "discovery")]
     lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>,
     #[cfg(feature = "endpoint")]
     endpoint: Option<Arc<tokio_nethernet::endpoint::Handler>>,
+    #[cfg(feature = "endpoint")]
+    quiet: bool,
 }
 
 impl<L: RawListener> BedrockListener<L> {
@@ -58,6 +70,7 @@ impl<L: RawListener> BedrockListener<L> {
         Self {
             inner,
             changes: slots.changes(),
+            ports: None,
             slots,
             config: Arc::new(config),
             status,
@@ -66,6 +79,8 @@ impl<L: RawListener> BedrockListener<L> {
             lan: None,
             #[cfg(feature = "endpoint")]
             endpoint: None,
+            #[cfg(feature = "endpoint")]
+            quiet: false,
         }
     }
 
@@ -76,6 +91,11 @@ impl<L: RawListener> BedrockListener<L> {
         self.slots = slots;
     }
 
+    /// Overrides the IPv4 and IPv6 ports published by a custom listener.
+    pub fn advertise_ports(&mut self, v4: u16, v6: u16) {
+        self.ports = Some((v4, v6));
+    }
+
     /// The status the listener currently advertises.
     pub fn status(&self) -> ServerStatus {
         self.status.status(self.slots.count(), self.slots.max())
@@ -83,8 +103,8 @@ impl<L: RawListener> BedrockListener<L> {
 
     /// Recomputes and publishes the status now.
     pub async fn refresh_status(&self) -> Result<(), JolyneError> {
-        #[cfg(any(feature = "endpoint", feature = "discovery"))]
         let status = self.status();
+        self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
             let mut data = status.lan_server_data();
@@ -92,7 +112,9 @@ impl<L: RawListener> BedrockListener<L> {
             lan.set_server_data(data).await;
         }
         #[cfg(feature = "endpoint")]
-        if let Some(endpoint) = &self.endpoint {
+        if let Some(endpoint) = &self.endpoint
+            && !self.quiet
+        {
             endpoint
                 .set_status(status.endpoint_status())
                 .map_err(|error| JolyneError::Transport(error.into()))?;
@@ -352,7 +374,10 @@ impl NetherNetBuilder {
         #[cfg(feature = "discovery")]
         let lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>;
         #[cfg(feature = "endpoint")]
-        let mut endpoint = None;
+        let endpoint = match &self.signaling {
+            NetherNetSignaling::Endpoint { handler, .. } => Some(handler.clone()),
+            _ => None,
+        };
         let inner = match self.signaling {
             NetherNetSignaling::None => {
                 return Err(JolyneError::Io(std::io::Error::new(
@@ -393,7 +418,6 @@ impl NetherNetBuilder {
                 if let Some(monitor) = self.signal_monitor_config {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
-                endpoint = (!self.quiet).then(|| handler.clone());
                 NetherNetListener::bind_with_signaling(handler, *config)
             }
             #[cfg(feature = "xbox-signaling")]
@@ -427,6 +451,7 @@ impl NetherNetBuilder {
         #[cfg(feature = "endpoint")]
         {
             listener.endpoint = endpoint;
+            listener.quiet = self.quiet;
         }
         listener.refresh_status().await?;
         Ok(listener)

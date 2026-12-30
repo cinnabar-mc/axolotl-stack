@@ -27,12 +27,8 @@ if (!(Get-Command go -ErrorAction SilentlyContinue) -and (Test-Path 'C:/Program 
 }
 $env:GOMAXPROCS = "$GoCpu"
 $env:TOKIO_WORKER_THREADS = "$GoCpu"
-$Suffix = if ($IsWindows) { '.exe' } else { '' }
-$Rust = Join-Path $Repo "target/release/bench-compare$Suffix"
-$Go = Join-Path $Cache "go-bench$Suffix"
-$CinnabarManifest = Join-Path $PSScriptRoot 'cinnabar/Cargo.toml'
-$Cinnabar = Join-Path $PSScriptRoot "cinnabar/target/release/cinnabar-bench$Suffix"
-$Executables = @{ rust = $Rust; cinnabar = $Cinnabar; go = $Go }
+. (Join-Path $PSScriptRoot 'build.ps1')
+$Executables = Get-BenchmarkExecutables $Repo $Cache
 # Pin the parent before spawning: child processes inherit the mask, with no
 # unpinned startup window. Logical CPU 2 is a P-core on the measured i9-14900HX.
 $ParentProcess = [Diagnostics.Process]::GetCurrentProcess()
@@ -71,16 +67,7 @@ try {
     # Reserve this workstation's logical CPUs 16..31 for compilation.
     # Children inherit affinity before startup; Cargo also caps parallel jobs.
     $ParentProcess.ProcessorAffinity = [IntPtr]4294901760
-    if (!$SkipBuild) {
-        & git submodule update --init crates/valentine_gen/protocolgen
-        if ($LASTEXITCODE) { throw 'Submodule initialization failed' }
-        & cargo build --release -j 8 -p bench-compare
-        if ($LASTEXITCODE) { throw 'Rust build failed' }
-        & cargo build --release -j 8 --manifest-path $CinnabarManifest --locked
-        if ($LASTEXITCODE) { throw 'Cinnabar standalone build failed' }
-        Push-Location (Join-Path $PSScriptRoot 'go')
-        try { & go build -p 8 -o $Go .; if ($LASTEXITCODE) { throw 'Go build failed' } } finally { Pop-Location }
-    }
+    if ($Area -eq 'codec' -and !$SkipBuild) { Build-BenchmarkExecutables $Executables }
     $ParentProcess.ProcessorAffinity = $Affinity
     # Turbo boost changes absolute timings; a maximum processor state below 100% disables it.
     $maxProcessorState = 'not recorded (non-Windows)'
@@ -98,7 +85,7 @@ try {
         cpu = $env:PROCESSOR_IDENTIFIER
         rust_workers = $GoCpu
         rust_release_profile = 'opt-level=3; lto=thin; codegen-units=16; strip=true (both Rust executables)'
-        build_affinity_logical_cpus = @(16..31)
+        build_affinity_logical_cpus = if ($Area -eq 'all') { @(24..31) } else { @(16..31) }
         build_jobs = 8
         rust = (& rustc --version | Out-String).Trim(); go = (& go version | Out-String).Trim()
         commit = (& git rev-parse HEAD | Out-String).Trim()
@@ -116,12 +103,10 @@ try {
         }
         foreach ($side in $order) {
             $exe = $Executables[$side]
-            foreach ($area in @('codec', 'batch')) {
-                Write-Host "Round $round/$Rounds $side $area"
-                $command = if ($area -eq 'batch' -and $side -ne 'rust') { 'micro' } else { $area }
-                $arguments = @($command)
-                $job = Start-Runner $exe $arguments $Repo
-                Finish-Runner $job (Join-Path $Output "$round-$side-$area") | Out-Null
+            foreach ($workload in @('codec', 'batch')) {
+                Write-Host "Round $round/$Rounds $side $workload"
+                $job = Start-Runner $exe @($workload) $Repo
+                Finish-Runner $job (Join-Path $Output "$round-$side-$workload") | Out-Null
             }
         }
     }

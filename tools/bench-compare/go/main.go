@@ -28,7 +28,7 @@ func emit(r row) error { return json.NewEncoder(os.Stdout).Encode(r) }
 
 func run() error {
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: bench-compare codec|micro|loopback|serve|client|nethernet-micro|nethernet-loopback|nethernet-serve|nethernet-client [options]")
+		return fmt.Errorf("usage: bench-compare codec|batch|nethernet-micro|nethernet-loopback|nethernet-serve|nethernet-client [options]")
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ContinueOnError)
 	address := fs.String("address", "127.0.0.1:19142", "transport address (NetherNet: local TCP signaling endpoint)")
@@ -56,8 +56,12 @@ func run() error {
 		return nethernetServe(*address, *count)
 	case "nethernet-client":
 		return nethernetClient(*address, *count)
-	case "codec":
-		cases, err := codecCases(*corpus)
+	case "codec", "batch":
+		load := codecCases
+		if os.Args[1] == "batch" {
+			load = batchCases
+		}
+		cases, err := load(*corpus)
 		if err != nil {
 			return err
 		}
@@ -76,33 +80,6 @@ func run() error {
 			}
 		}
 		return nil
-	case "micro":
-		fmt.Fprintln(os.Stderr, "Go RakNet datagram, split and ACK APIs are private; no comparable micro rows. See CAVEATS.md.")
-		cases, err := batchCases(*corpus)
-		if err != nil {
-			return err
-		}
-		for _, c := range cases {
-			result := testing.Benchmark(func(b *testing.B) {
-				b.ReportAllocs()
-				b.SetBytes(int64(c.size))
-				for b.Loop() {
-					c.run()
-				}
-			})
-			ns := float64(result.T.Nanoseconds()) / float64(result.N)
-			allocs, allocated := float64(result.MemAllocs)/float64(result.N), float64(result.MemBytes)/float64(result.N)
-			if err := emit(row{Area: c.area, Name: c.name, Operation: c.operation, Implementation: "go", NSPerOp: ns, AllocsPerOp: &allocs, BytesPerOp: &allocated, PayloadBytes: c.size, MsgsPerSec: 1e9 / ns, MBPerSec: float64(c.size) * 1e3 / ns}); err != nil {
-				return err
-			}
-		}
-		return nil
-	case "serve":
-		return serve(*address, *count)
-	case "client":
-		return client(*address, *count)
-	case "loopback":
-		return loopback(*count)
 	default:
 		return fmt.Errorf("unknown command %q", os.Args[1])
 	}

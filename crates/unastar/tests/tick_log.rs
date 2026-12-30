@@ -1,6 +1,10 @@
 //! The benchmark options of the server binary: `--bench-out` writes a line per tick, which
 //! `--bench-summary` sums up, and a server without them writes nothing.
 
+#[path = "support/server_config.rs"]
+mod server_config;
+use server_config::write_config;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
@@ -11,16 +15,6 @@ use unastar::server::tick_log::TickRecord;
 
 /// A debug build takes a while to load its registries.
 const DEADLINE: Duration = Duration::from_secs(120);
-
-const CONFIG: &str = r#"
-[server]
-bind_address = "127.0.0.1:0"
-online_mode = false
-
-[world.generator]
-kind = "void_spawn_platform"
-platform_radius_chunks = 1
-"#;
 
 fn unastar(directory: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_unastar"));
@@ -61,6 +55,7 @@ fn interrupt(server: &mut Child) {
 
 /// Starts a server, waits until it is ready and `done`, and stops it by `stop`.
 fn run(directory: &Path, args: &[&str], done: impl Fn() -> bool, stop: fn(&mut Child)) {
+    write_config(directory);
     let mut command = unastar(directory, args);
     let child = command.stdout(Stdio::piped()).spawn();
     let mut server = Running(child.expect("the server starts"));
@@ -90,7 +85,6 @@ fn stderr(output: &Output) -> String {
 fn a_server_logs_its_ticks_only_when_asked() {
     const TICKS: usize = 20;
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("unastar.toml"), CONFIG).unwrap();
     let log = directory.path().join("run.jsonl");
     let logged = || std::fs::read_to_string(&log).unwrap_or_default();
 

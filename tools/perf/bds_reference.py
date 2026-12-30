@@ -25,10 +25,15 @@ SERVER = pathlib.Path("C:/Users/jvigu/orca/bds-runtime/server")
 PROPERTIES = SERVER / "server.properties"
 BACKUP = SERVER / "server.properties.perf-load-bench-backup"
 LEVEL = "perf-load-bench"
+HOST = "127.0.0.1"
 PORT = 19140
 OVERRIDES = {
+    "transport": "nethernet",
+    "server-ip": HOST,
     "server-port": str(PORT),
-    "server-portv6": str(PORT + 1),
+    "server-udp-ports": str(PORT),
+    "allow-list": "false",
+    "enable-lan-visibility": "false",
     "level-name": LEVEL,
     "level-seed": "12345",
     "level-type": "DEFAULT",
@@ -98,7 +103,7 @@ class Bds:
 def bench(args, radius, world, label):
     command = [
         args.bench,
-        "--addr", f"127.0.0.1:{PORT}",
+        "--addr", f"{HOST}:{PORT}",
         "--label", label,
         "--generator", "bds",
         "--radius", str(radius),

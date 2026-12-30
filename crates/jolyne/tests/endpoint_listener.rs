@@ -3,10 +3,14 @@
 #![cfg(all(feature = "server", feature = "client", feature = "endpoint"))]
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use jolyne::status::StaticStatus;
+use jolyne::listener::RawListener;
+use jolyne::status::{ServerStatus, StaticStatus};
+use jolyne::stream::NetherNetTransport;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::valentine::{PlayStatusPacketStatus, TextPacket};
 use jolyne::{BedrockListener, BedrockListenerConfig, BedrockStream, JolyneError, WorldTemplate};
@@ -134,4 +138,66 @@ async fn a_new_player_limit_is_advertised() {
     wait_for(1).await;
     slots.set_max(5);
     wait_for(5).await;
+}
+
+#[tokio::test]
+async fn quiet_endpoint_keeps_its_address_without_publishing_status() {
+    let handler = tokio_nethernet::endpoint::HandlerConfig::default()
+        .serve_at("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let addr = handler.local_addr().unwrap();
+    let listener = BedrockListener::nethernet()
+        .endpoint(handler, Default::default())
+        .quiet()
+        .bind()
+        .await
+        .unwrap();
+    assert_eq!(listener.local_addr(), Some(addr));
+    listener.refresh_status().await.unwrap();
+    assert!(
+        tokio_nethernet::endpoint::Client::new()
+            .status(&format!("http://{addr}"))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn custom_listener_receives_status_and_advertised_ports() {
+    type Published = (usize, Option<(u16, u16)>);
+    #[derive(Default)]
+    struct Custom(Mutex<Vec<Published>>);
+
+    impl RawListener for Custom {
+        type Transport = NetherNetTransport;
+
+        fn poll_accept(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Transport>> {
+            Poll::Pending
+        }
+
+        fn local_addr(&self) -> Option<SocketAddr> {
+            None
+        }
+
+        fn publish_status(
+            &self,
+            status: &ServerStatus,
+            ports: Option<(u16, u16)>,
+        ) -> Result<(), JolyneError> {
+            self.0.lock().unwrap().push((status.max_players, ports));
+            Ok(())
+        }
+    }
+
+    let mut listener = BedrockListener::from_listener(Custom::default(), Default::default());
+    listener.player_slots().set_max(4);
+    listener.refresh_status().await.unwrap();
+    listener.advertise_ports(19140, 19141);
+    listener.player_slots().set_max(5);
+    listener.refresh_status().await.unwrap();
+    assert_eq!(
+        *listener.inner().0.lock().unwrap(),
+        [(4, None), (5, Some((19140, 19141)))]
+    );
 }

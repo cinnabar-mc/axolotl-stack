@@ -424,8 +424,7 @@ pub struct ServerConfigFile {
     /// The UDP ports the players share over NetherNet (BDS `server-udp-ports`); empty for
     /// the port of `bind_address`.
     pub udp_ports: String,
-    /// Whether clients that look for servers on the local network find this one (BDS
-    /// `enable-lan-visibility`): it then listens on the default ports as well.
+    /// Publish HTTP status and, on non-loopback addresses, listen for LAN discovery on UDP 7551.
     pub lan_visibility: bool,
     pub motd: String,
     pub max_players: u32,
@@ -449,7 +448,7 @@ pub struct ServerConfigFile {
     pub online_mode: bool,
     /// Allow legacy/self-signed JWT chains (guest login).
     pub allow_legacy_auth: bool,
-    /// Enable encryption handshake.
+    /// Retained for compatibility. NetherNet always encrypts traffic with DTLS.
     pub encryption_enabled: bool,
     /// Require clients to accept advertised resource packs.
     pub require_resource_packs: bool,
