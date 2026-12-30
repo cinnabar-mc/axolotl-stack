@@ -20,6 +20,25 @@ use bevy_ecs::prelude::*;
 
 use super::{ColumnLoads, LoadEvent, LoadState};
 
+use super::super::blob_cache::HASHES;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Only count hashes performed by this world's synchronous worker job.
+struct HashCount<'a>(&'a AtomicU64, u64);
+
+impl Drop for HashCount<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(HASHES.get() - self.1, Ordering::Relaxed);
+    }
+}
+
+impl super::StreamStats {
+    /// Excludes work from other tests sharing the same runtime.
+    pub(super) fn count_hashes(&self) -> impl Drop + '_ {
+        HashCount(&self.hashes, HASHES.get())
+    }
+}
+
 /// Longer than any generation takes on a machine that runs several suites.
 const DEADLINE: Duration = Duration::from_secs(60);
 

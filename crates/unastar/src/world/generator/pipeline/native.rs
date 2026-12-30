@@ -71,6 +71,8 @@ impl NativeChunk {
 type Cell = Arc<Mutex<Option<NativeChunk>>>;
 
 pub(super) struct NativeSession {
+    /// Standalone proto observations retain their original FIFO history.
+    pub(super) protos: super::ChunkCache<ProtoChunk>,
     cells: Mutex<Cells>,
 }
 
@@ -124,6 +126,7 @@ impl NativeSession {
     /// Capacity counts idle cells. A working halo may temporarily pin more.
     pub(super) fn new(capacity: usize) -> Self {
         Self {
+            protos: super::ChunkCache::new(capacity),
             cells: Mutex::new(Cells {
                 resident: LruCache::unbounded(),
                 capacity,

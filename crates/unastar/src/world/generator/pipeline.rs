@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::proto::{NativeBiome, ProtoChunk};
-use super::region::{DecorationRegion, DecorationWrites, SLOT_OFFSETS};
+use super::region::{DecorationRegion, DecorationWrites, SLOT_OFFSETS, slot_of};
 use unastar_packs::cache::{Cache, Key};
 
 use crate::world::chunk::Chunk;
@@ -24,7 +24,9 @@ use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
 
 mod native;
+mod replay;
 use native::NativeSession;
+use replay::{Lease, ReplayCache};
 
 /// A spawn position chosen by a generator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,21 +199,34 @@ fn on_all_cores<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
     });
 }
 
-/// Default number of cached protos: a 32x32 chunk area.
+/// Ordered terrain and its biome history use the original 32×32 window.
 pub const DEFAULT_PROTO_CACHE: usize = 1024;
+
+// Room for a moving frontier around 100 disjoint views. Large payloads hit
+// the byte limits first, and a completed interior occupies no slots.
+const REPLAY_CAPACITY: usize = 16_384;
+const PROTO_BYTES: usize = 256 << 20;
+const JOURNAL_BYTES: usize = 64 << 20;
+const FINAL_TARGET: u16 = 1 << SLOT_OFFSETS.len();
+const NEIGHBOURS: u16 = FINAL_TARGET - 1;
 
 /// Drives a [`Generator`] through proto, decoration and finalisation with caches.
 pub struct ChunkPipeline {
     generator: Arc<dyn Generator>,
-    protos: ChunkCache<ProtoChunk>,
-    decorations: ChunkCache<DecorationWrites>,
+    protos: ReplayCache<Arc<ProtoChunk>>,
+    decorations: ReplayCache<DecorationWrites>,
     native: Option<NativeSession>,
 }
 
 impl ChunkPipeline {
     /// Pipeline with the default cache sizes.
     pub fn new(generator: Arc<dyn Generator>) -> Self {
-        Self::with_capacity(generator, DEFAULT_PROTO_CACHE)
+        let capacity = if generator.decorates_in_order() {
+            DEFAULT_PROTO_CACHE
+        } else {
+            REPLAY_CAPACITY
+        };
+        Self::with_capacity(generator, capacity)
     }
 
     /// Pipeline caching up to `proto_capacity` protos and as many decorations.
@@ -221,8 +236,22 @@ impl ChunkPipeline {
             .then(|| NativeSession::new(proto_capacity));
         Self {
             generator,
-            protos: ChunkCache::new(proto_capacity),
-            decorations: ChunkCache::new(proto_capacity),
+            protos: ReplayCache::new(
+                proto_capacity,
+                PROTO_BYTES,
+                NEIGHBOURS | FINAL_TARGET,
+                |proto: &Arc<ProtoChunk>| {
+                    size_of::<ProtoChunk>()
+                        + proto.chunk.terrain_heap_bytes()
+                        + size_of::<[NativeBiome; super::proto::QUARTS_PER_CHUNK]>()
+                },
+            ),
+            decorations: ReplayCache::new(
+                proto_capacity,
+                JOURNAL_BYTES,
+                NEIGHBOURS,
+                DecorationWrites::cache_bytes,
+            ),
             native,
         }
     }
@@ -234,20 +263,34 @@ impl ChunkPipeline {
 
     /// Cached (or freshly generated) proto chunk.
     pub fn proto(&self, pos: ChunkPos) -> Arc<ProtoChunk> {
-        self.protos.get_or_compute(pos, || {
-            let mut proto = self.generator.generate_proto(pos);
-            proto.chunk.set_block_bounds(self.generator.world_bounds());
-            proto.biomes.set_block_bounds(self.generator.world_bounds());
-            proto
-        })
+        if let Some(native) = &self.native {
+            return native.protos.get_or_compute(pos, || self.build_proto(pos));
+        }
+        Arc::clone(&self.proto_for(pos, 0))
+    }
+
+    /// The legal height range applies to both terrain and biome lookups.
+    fn build_proto(&self, pos: ChunkPos) -> ProtoChunk {
+        let mut proto = self.generator.generate_proto(pos);
+        proto.chunk.set_block_bounds(self.generator.world_bounds());
+        proto.biomes.set_block_bounds(self.generator.world_bounds());
+        proto
+    }
+
+    /// A probe or warm-up passes zero and consumes no neighbour's turn.
+    fn proto_for(&self, pos: ChunkPos, consumer: u16) -> Lease<'_, Arc<ProtoChunk>> {
+        self.protos
+            .get(pos, consumer, || Arc::new(self.build_proto(pos)))
     }
 
     /// Independent-generator decoration, evaluated over unmodified proto chunks.
-    fn decoration(&self, origin: ChunkPos) -> Arc<DecorationWrites> {
-        self.decorations.get_or_compute(origin, || {
-            let protos: [Arc<ProtoChunk>; 9] = SLOT_OFFSETS
-                .map(|(dx, dz)| self.proto(ChunkPos::new(origin.x + dx, origin.z + dz)));
-            let refs: [&ProtoChunk; 9] = std::array::from_fn(|slot| &*protos[slot]);
+    fn decoration(&self, origin: ChunkPos, target: u16) -> Lease<'_, DecorationWrites> {
+        self.decorations.get(origin, target, || {
+            let protos = SLOT_OFFSETS.map(|(dx, dz)| {
+                let pos = ChunkPos::new(origin.x + dx, origin.z + dz);
+                self.proto_for(pos, 1 << slot_of(-dx, -dz))
+            });
+            let refs = protos.each_ref().map(|proto| proto.as_ref());
             let mut region = {
                 let _region_stage =
                     unastar_noise::profile::scope(unastar_noise::profile::Stage::Region);
@@ -270,7 +313,7 @@ impl ChunkPipeline {
         if let Some(session) = &self.native {
             session.decorate(&*self.generator, origin)
         } else {
-            self.decoration(origin);
+            self.decoration(origin, 0);
             Ok(())
         }
     }
@@ -347,12 +390,12 @@ impl ChunkPipeline {
             proto.biomes.set_block_bounds(generator.world_bounds());
             return Ok(self.finish(pos, proto.chunk, &proto.biomes));
         }
-        let proto = self.proto(pos);
+        let proto = self.proto_for(pos, FINAL_TARGET);
         let mut chunk = proto.chunk.clone();
         let classes = generator.block_classes();
         for (dx, dz) in SLOT_OFFSETS {
             let origin = ChunkPos::new(pos.x + dx, pos.z + dz);
-            let writes = self.decoration(origin);
+            let writes = self.decoration(origin, 1 << slot_of(-dx, -dz));
             // `pos` seen from `origin` is at (-dx, -dz).
             writes.apply_merged(-dx, -dz, &mut chunk, &proto.chunk, classes);
         }
@@ -421,18 +464,27 @@ impl ChunkPipeline {
         if self.native.is_some() || !self.generator.decorates() {
             return;
         }
-        let around = |reach: i32| {
-            (-reach..=reach).flat_map(move |dx| {
-                (-reach..=reach).map(move |dz| ChunkPos::new(pos.x + dx, pos.z + dz))
-            })
-        };
-        on_all_cores(around(2).collect(), |pos| drop(self.proto(pos)));
-        on_all_cores(around(1).collect(), |origin| drop(self.decoration(origin)));
+        let around = |p: ChunkPos| SLOT_OFFSETS.map(|(dx, dz)| ChunkPos::new(p.x + dx, p.z + dz));
+        let origins = around(pos);
+        // Cached journals have already consumed their protos. Warming the
+        // full 5×5 square would rebuild retired neighbours on every step.
+        let mut protos = vec![pos];
+        for origin in origins {
+            if !self.decorations.contains(origin) {
+                protos.extend(around(origin));
+            }
+        }
+        protos.sort_unstable_by_key(|p| (p.x, p.z));
+        protos.dedup();
+        on_all_cores(protos, |pos| drop(self.proto(pos)));
+        on_all_cores(origins.to_vec(), |origin| drop(self.decoration(origin, 0)));
     }
 
     /// Number of cached protos (for benchmarks and tests).
     pub fn cached_protos(&self) -> usize {
-        self.protos.len()
+        self.native
+            .as_ref()
+            .map_or_else(|| self.protos.len(), |native| native.protos.len())
     }
 }
 
@@ -657,6 +709,33 @@ mod tests {
         assert_eq!(generator.protos_made.load(Ordering::SeqCst), 30);
     }
 
+    /// Independent tiles share their two-column halo and retire interior journals.
+    #[test]
+    fn tiled_replay_builds_each_proto_once_and_releases_consumed_journals() {
+        const SIDE: i32 = 101;
+        const TILE: i32 = 16;
+        let generator = Arc::new(ActorGenerator::default());
+        let pipeline = ChunkPipeline::new(generator.clone());
+        for z in (0..SIDE).step_by(TILE as usize) {
+            for x in (0..SIDE).step_by(TILE as usize) {
+                for row in z..SIDE.min(z + TILE) {
+                    for col in x..SIDE.min(x + TILE) {
+                        pipeline.generate_native(ChunkPos::new(col, row)).unwrap();
+                    }
+                }
+            }
+        }
+        let made = generator.protos_made.load(Ordering::Relaxed);
+        let minimum = (SIDE + 4).pow(2) as usize;
+        assert!(
+            made * 100 < minimum * 105,
+            "{made} protos for {minimum} positions"
+        );
+        let boundary = ((SIDE + 2).pow(2) - (SIDE - 2).pow(2)) as usize;
+        assert_eq!(pipeline.decorations.len(), boundary);
+        assert_eq!(pipeline.cached_protos(), minimum - SIDE.pow(2) as usize);
+    }
+
     #[test]
     fn a_chunk_made_on_all_cores_is_the_same_and_made_once() {
         let serial = ChunkPipeline::new(Arc::new(PillarGenerator::new()));
@@ -709,7 +788,10 @@ mod tests {
         assert!(!region.set_block(40, 10, 4, *blocks::DIRT));
     }
 
-    struct ActorGenerator;
+    #[derive(Default)]
+    struct ActorGenerator {
+        protos_made: AtomicUsize,
+    }
 
     impl Generator for ActorGenerator {
         fn seed(&self) -> i64 {
@@ -717,6 +799,7 @@ mod tests {
         }
         fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
             use crate::world::block_entity::BlockEntity;
+            self.protos_made.fetch_add(1, Ordering::Relaxed);
             let mut proto = ProtoChunk::empty(pos, 1);
             let chest = blocks::get_block_id("minecraft:chest");
             proto.chunk.set_block(5, 10, 5, chest);
@@ -800,10 +883,10 @@ mod tests {
     fn pipeline_merges_proto_and_cached_neighbor_actors_independent_of_request_order() {
         let pos = ChunkPos::new(-1, -1);
         let next = ChunkPos::new(0, 0);
-        let forward = ChunkPipeline::new(Arc::new(ActorGenerator));
+        let forward = ChunkPipeline::new(Arc::new(ActorGenerator::default()));
         let a = forward.generate(pos).unwrap();
         let b = forward.generate(next).unwrap();
-        let backward = ChunkPipeline::new(Arc::new(ActorGenerator));
+        let backward = ChunkPipeline::new(Arc::new(ActorGenerator::default()));
         let b2 = backward.generate(next).unwrap();
         let a2 = backward.generate(pos).unwrap();
         assert_eq!(actor_semantics(&a), actor_semantics(&a2));

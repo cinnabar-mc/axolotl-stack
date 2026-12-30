@@ -176,6 +176,23 @@ struct EntityWrite {
 }
 
 impl DecorationWrites {
+    /// Charge allocated write buffers and retained actor payloads to the journal.
+    pub(super) fn cache_bytes(&self) -> usize {
+        let mut bytes = size_of::<Self>() + self.inhabitants.capacity() * size_of::<Inhabitant>();
+        for blocks in &self.per_slot {
+            bytes += blocks.capacity() * size_of::<BlockWrite>();
+        }
+        for actors in &self.entities {
+            bytes += actors.capacity() * size_of::<EntityWrite>();
+            for write in actors {
+                if let Some(nbt) = write.entity.as_ref().and_then(BlockEntity::bedrock_bytes) {
+                    bytes += nbt.len();
+                }
+            }
+        }
+        bytes
+    }
+
     /// Writes into the chunk at `(dx, dz)` relative to the origin, in write order.
     pub fn for_offset(&self, dx: i32, dz: i32) -> &[BlockWrite] {
         &self.per_slot[slot_of(dx, dz)]

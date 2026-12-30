@@ -13,7 +13,8 @@
 //! - Player cleanup uses ChunkLoader's known set, not full world scan
 //! - Publisher updates only sent on position/radius change, not per-chunk
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -306,14 +307,14 @@ pub fn update_ticking_areas(areas: Option<Res<TickingAreas>>, mut manager: ResMu
 // Streaming (see `streaming.rs` for the stages)
 // =============================================================================
 
-/// Spawns a loaded column as a chunk entity with its encoding. A column the
+/// Spawns a loaded column with its encoding if a view requested it. A column the
 /// world already has (created synchronously meanwhile) is dropped.
 fn spawn_column(
     commands: &mut Commands,
     manager: &mut ChunkManager,
     pos: (i32, i32),
     mut column: ChunkColumn,
-    encoded: Arc<EncodedColumn>,
+    encoded: Option<Arc<EncodedColumn>>,
     stored: bool,
 ) {
     if manager.contains_coords(pos.0, pos.1) {
@@ -322,7 +323,9 @@ fn spawn_column(
     let inhabitants = column.chunk.take_inhabitants();
     let position = ChunkPosition::new(pos.0, pos.1);
     let (mut components, actors) = chunk_entity_components(position, column, stored);
-    components.6 = ChunkNetCache::new(encoded);
+    if let Some(encoded) = encoded {
+        components.6 = ChunkNetCache::new(encoded);
+    }
     let mut spawned = commands.spawn(components);
     // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
@@ -452,8 +455,8 @@ fn send_column(
 /// that does not fit ends the player's sending for the tick so the order
 /// holds. Columns not in memory are collected as loads (storage
 /// reads, or generation for worlds without storage) and generation requests,
-/// and the players' wishes are then started in turns (one per player per
-/// round, nearest first), up to [`MAX_STORAGE_READS`] loads and
+/// and the nearest wishes are started first, rotating players on ties
+/// across ticks, up to [`MAX_STORAGE_READS`] loads and
 /// [`MAX_GENERATIONS_AHEAD`] generated columns. What the
 /// views leave of those budgets loads the columns each moving player reaches
 /// next ([`ChunkLoader::prefetch`]), so they are in memory when they enter
@@ -482,6 +485,8 @@ pub fn stream_chunks(
     mut chunks: Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
     mut pending_viewers: Local<Vec<((i32, i32), Entity)>>,
     mut ticks: Local<u32>,
+    mut view_turns: Local<[usize; 2]>,
+    mut ahead_turns: Local<[usize; 2]>,
 ) {
     let now = Instant::now();
     let ids = config.block_network_ids;
@@ -569,7 +574,10 @@ pub fn stream_chunks(
         wishes.push(Wish::for_view(&loader, &budget));
         // Columns about to enter the view are loaded (not sent) with what
         // the view leaves of the budgets.
-        let mut prefetch = Wish::default();
+        let mut prefetch = Wish {
+            center: loader.position(),
+            ..Wish::default()
+        };
         for pos in loader.prefetch() {
             if prefetch.is_full(&budget) {
                 break;
@@ -590,11 +598,22 @@ pub fn stream_chunks(
         generations: loads.requested_missing(),
         ..Wish::default()
     };
-    let left = start_loads(&manager, &mut loads, &stats, ids, &[requested], budget);
-    let left = start_loads(&manager, &mut loads, &stats, ids, &wishes, left);
-    let left = start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
+    let mut start = |wishes: &[Wish], turns: &mut [usize; 2], ids, budget| {
+        start_loads(&manager, &mut loads, &stats, ids, wishes, turns, budget)
+    };
+    let left = start(&[requested], &mut [0; 2], None, budget);
+    let left = start(&wishes, &mut view_turns, Some(ids), left);
+    let left = start(&prefetches, &mut ahead_turns, None, left);
     let areas = area_wish(&manager, &loads, &left);
-    start_loads(&manager, &mut loads, &stats, ids, &[areas], left);
+    start_loads(
+        &manager,
+        &mut loads,
+        &stats,
+        None,
+        &[areas],
+        &mut [0; 2],
+        left,
+    );
     loads.rank(&manager, |pos| {
         let loaders = players.iter().map(|(_, _, loader, ..)| loader);
         let nearest = loaders.filter_map(|loader| loader.rank(pos)).min();
@@ -672,6 +691,8 @@ struct LoadBudget {
 /// One player's wished loads, nearest first, within a [`LoadBudget`].
 #[derive(Debug, Default)]
 struct Wish {
+    center: (i32, i32),
+    lookahead: (f32, f32),
     reads: Vec<(i32, i32)>,
     generations: Vec<(i32, i32)>,
 }
@@ -680,10 +701,16 @@ impl Wish {
     /// A storage-backed pool can have free generation slots but no misses yet.
     fn for_view(loader: &ChunkLoader, budget: &LoadBudget) -> Self {
         let queue = &loader.load_queue;
+        let view = Self {
+            center: loader.position(),
+            lookahead: loader.lookahead(),
+            ..Self::default()
+        };
         if budget.loads_first {
             Self {
                 reads: queue.unasked().take(budget.reads).collect(),
                 generations: queue.misses().take(budget.generations).collect(),
+                ..view
             }
         } else {
             Self {
@@ -691,7 +718,7 @@ impl Wish {
                     .unasked_or_missing()
                     .take(budget.generations)
                     .collect(),
-                ..Self::default()
+                ..view
             }
         }
     }
@@ -720,46 +747,82 @@ impl Wish {
     }
 }
 
-/// Starts the players' wished loads in turns, one per player per round.
-/// Returns what is left of the budget.
+/// Merge one head per player. Each equal-distance successor waits a round.
+fn admit(
+    wishes: &[Wish],
+    columns: fn(&Wish) -> &[(i32, i32)],
+    next: &mut usize,
+    slots: &mut usize,
+    mut start: impl FnMut((i32, i32)) -> bool,
+) {
+    if *slots == 0 || wishes.is_empty() {
+        return;
+    }
+    let first = *next % wishes.len();
+    let candidate = |turn: usize, index: usize| {
+        let player = (first + turn) % wishes.len();
+        let wish = &wishes[player];
+        let &(x, z) = columns(wish).get(index)?;
+        let (dx, dz) = (x - wish.center.0, z - wish.center.1);
+        let (near, ahead) = ChunkLoader::priority(dx, dz, wish.lookahead);
+        Some(Reverse((
+            [near.to_bits(), ahead.to_bits()],
+            turn,
+            index,
+            (x, z),
+        )))
+    };
+    let mut heads: BinaryHeap<_> = (0..wishes.len())
+        .filter_map(|turn| candidate(turn, 0))
+        .collect();
+    while let Some(Reverse((_, turn, index, pos))) = heads.pop() {
+        if start(pos) {
+            *next = (first + turn + 1) % wishes.len();
+            *slots -= 1;
+            if *slots == 0 {
+                break;
+            }
+        }
+        if let Some(head) = candidate(turn + wishes.len(), index + 1) {
+            heads.push(head);
+        }
+    }
+}
+
+/// Reads and generations refill independently, even when one is stalled.
 fn start_loads(
     manager: &ChunkManager,
     loads: &mut ColumnLoads,
     stats: &StreamStats,
-    ids: BlockNetworkIds,
+    ids: Option<BlockNetworkIds>,
     wishes: &[Wish],
+    [read, generate]: &mut [usize; 2],
     mut budget: LoadBudget,
 ) -> LoadBudget {
-    let mut round = 0;
-    while budget.reads + budget.generations > 0 {
-        let mut more = false;
-        for wish in wishes {
-            if let Some(&pos) = wish.reads.get(round) {
-                more = true;
-                if budget.reads > 0
-                    && loads.state(pos).is_none()
-                    && !manager.contains_coords(pos.0, pos.1)
-                {
-                    loads.start_read(pos, manager, ids, stats);
-                    budget.reads -= 1;
-                }
+    admit(
+        wishes,
+        |wish| &wish.reads,
+        read,
+        &mut budget.reads,
+        |pos| {
+            if loads.state(pos).is_some() || manager.contains_coords(pos.0, pos.1) {
+                return false;
             }
-            if let Some(&pos) = wish.generations.get(round) {
-                more = true;
-                if budget.generations > 0
-                    && matches!(loads.state(pos), None | Some(LoadState::Missing))
-                    && !manager.contains_coords(pos.0, pos.1)
-                    && loads.start_generation(pos, manager, ids, stats) == Admission::Queued
-                {
-                    budget.generations -= 1;
-                }
-            }
-        }
-        if !more {
-            break;
-        }
-        round += 1;
-    }
+            loads.start_read(pos, manager, ids, stats);
+            true
+        },
+    );
+    admit(
+        wishes,
+        |wish| &wish.generations,
+        generate,
+        &mut budget.generations,
+        |pos| {
+            matches!(loads.state(pos), None | Some(LoadState::Missing))
+                && !manager.contains_coords(pos.0, pos.1)
+                && loads.start_generation(pos, manager, ids, stats) == Admission::Queued
+        },
+    );
     budget
 }
 
@@ -787,15 +850,14 @@ pub fn request_column(world: &mut World, pos: (i32, i32)) -> ColumnRequest {
     {
         return ColumnRequest::Loaded;
     }
-    let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
     let stats = world.resource::<StreamStats>().clone();
     world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
         let manager = world.resource::<ChunkManager>();
         match loads.state(pos) {
-            None => loads.start_read(pos, manager, ids, &stats),
+            None => loads.start_read(pos, manager, None, &stats),
             Some(LoadState::Missing) => {
                 // Without room it stays missing, and the tick asks for it first.
-                let admission = loads.start_generation(pos, manager, ids, &stats);
+                let admission = loads.start_generation(pos, manager, None, &stats);
                 if admission == Admission::Unavailable {
                     return ColumnRequest::Failed;
                 }
@@ -853,13 +915,32 @@ pub fn schedule_chunk_unloads(
     mut commands: Commands,
     config: Res<ChunkLoadConfig>,
     manager: Res<ChunkManager>,
-    chunks: Query<
-        (Entity, &ChunkPosition, &ChunkViewers),
-        (With<ChunkState>, Without<ChunkPendingUnload>),
+    loaders: Query<&ChunkLoader>,
+    mut chunks: Query<
+        (
+            Entity,
+            &ChunkPosition,
+            &ChunkViewers,
+            Has<ChunkPendingUnload>,
+            Option<&mut ChunkNetCache>,
+        ),
+        With<ChunkState>,
     >,
 ) {
-    for (entity, pos, viewers) in chunks.iter() {
-        if viewers.is_empty() && !manager.keeps(pos.as_tuple()) {
+    for (entity, pos, viewers, unloading, cache) in &mut chunks {
+        if !viewers.is_empty() {
+            continue;
+        }
+        // A sent column gains its viewer next tick. A blocked send still
+        // needs its bytes, even during unload grace or in a ticking area.
+        if let Some(mut cache) = cache
+            && cache.is_resident()
+            && !manager.pending_viewers.contains_key(&pos.as_tuple())
+            && !loaders.iter().any(|loader| loader.wants(pos.as_tuple()))
+        {
+            *cache = ChunkNetCache::default();
+        }
+        if !unloading && !manager.keeps(pos.as_tuple()) {
             commands
                 .entity(entity)
                 .insert(ChunkPendingUnload::new(config.unload_grace_ticks));
@@ -1612,6 +1693,142 @@ mod tests {
         world.run_system_cached(stream_chunks).unwrap();
         assert!(rx.try_recv().is_ok());
         assert!(world.get::<ChunkLoader>(player).unwrap().is_loaded(0, 0));
+    }
+
+    #[test]
+    fn short_read_refills_rotate_ties_across_ticks() {
+        let mut wishes = [10, 20, 30].map(|x| Wish {
+            center: (x, 0),
+            reads: vec![(x, -1), (x, 1)],
+            ..Wish::default()
+        });
+        let mut next = 0;
+        let mut seen = HashSet::new();
+        for expected in [(10, -1), (20, -1), (30, -1), (10, 1), (20, 1), (30, 1)] {
+            let mut slots = 1;
+            admit(
+                &wishes,
+                |wish| &wish.reads,
+                &mut next,
+                &mut slots,
+                |pos| seen.insert(pos),
+            );
+            assert_eq!(slots, 0);
+            assert!(seen.contains(&expected));
+            for wish in &mut wishes {
+                wish.reads.retain(|pos| !seen.contains(pos));
+            }
+        }
+    }
+
+    /// Each tick frees fewer slots than there are disjoint views.
+    #[tokio::test]
+    async fn short_refills_finish_every_inner_view_before_distant_terrain() {
+        const PLAYERS: usize = 100;
+        const REFILL: usize = 7;
+        let (mut world, generator) = gated_world(1);
+        generator.open();
+        let mut inner = HashSet::new();
+        for player in 0..PLAYERS {
+            let center = (player as i32 * 32, 0);
+            let loader = ChunkLoader::new_at(5, center);
+            for x in center.0 - 1..=center.0 + 1 {
+                inner.extend((-1..=1).map(|z| (x, z)));
+            }
+            let (tx, _) = crate::network::outbound::channel(1);
+            world.spawn((
+                Player,
+                PlayerSession::new(player as _, String::new(), None, None, tx),
+                loader,
+                LastPublisherState {
+                    radius: 80,
+                    ..Default::default()
+                },
+            ));
+        }
+        assert_eq!(inner.len(), 9 * PLAYERS);
+        while !inner.is_empty() {
+            world.run_system_cached(stream_chunks).unwrap();
+            assert!(finish_generations(&mut world).failed.is_empty());
+            let made = generator.made();
+            assert!(
+                made.len() <= 9 * PLAYERS + MAX_GENERATIONS_AHEAD,
+                "{} generated with {} inner columns still missing",
+                made.len(),
+                inner.len()
+            );
+            for pos in made {
+                inner.remove(&pos);
+            }
+            for _ in 0..REFILL {
+                let column = world.resource_mut::<ColumnLoads>().next_ready().unwrap();
+                let (x, z) = column.pos;
+                world
+                    .resource_mut::<ChunkManager>()
+                    .insert(ChunkPosition::new(x, z), Entity::PLACEHOLDER);
+            }
+        }
+    }
+
+    /// A ticking area needs network bytes only during a visit.
+    #[tokio::test]
+    async fn a_ticking_area_encodes_once_when_two_viewers_arrive() {
+        let (mut world, generator) = gated_world(1);
+        generator.open();
+        set_areas(&mut world, [(0, 0)]);
+        world.run_system_cached(stream_chunks).unwrap();
+        world.run_system_cached(apply_loaded_columns).unwrap();
+        let stats = world.resource::<StreamStats>().clone();
+        assert_eq!(stats.generated.count(), 1);
+        assert_eq!(stats.encoded.count() + stats.reencoded.count(), 0);
+        assert_eq!(stats.hashes.load(Ordering::Relaxed), 0);
+        let entity = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+        let expected =
+            EncodedColumn::encode(&world.get::<ChunkData>(entity).unwrap().inner.clone(), ids);
+        let mut viewers = Vec::new();
+        for id in [1, 2] {
+            let mut loader = ChunkLoader::new(1);
+            loader.requeue((0, 0));
+            let (tx, rx) = crate::network::outbound::channel(1);
+            let player = world
+                .spawn((
+                    Player,
+                    PlayerSession::new(id, String::new(), None, None, tx),
+                    loader,
+                    LastPublisherState {
+                        radius: 16,
+                        ..Default::default()
+                    },
+                ))
+                .id();
+            viewers.push((player, rx));
+        }
+        world.run_system_cached(stream_chunks).unwrap();
+        world.run_system_cached(apply_loaded_columns).unwrap();
+        world.run_system_cached(stream_chunks).unwrap();
+        world.run_system_cached(flush_pending_viewers).unwrap();
+        assert_eq!(stats.encoded.count() + stats.reencoded.count(), 1);
+        // The biomes and one nonempty section.
+        assert_eq!(stats.hashes.load(Ordering::Relaxed), 2);
+        for (player, mut rx) in viewers {
+            let packet = rx.try_recv().unwrap();
+            assert_eq!(
+                packet.data,
+                McpePacket::from(expected.level_chunk(0, 0, 0)).data
+            );
+            world
+                .get::<ChunkNetCache>(entity)
+                .unwrap()
+                .assert_current(&world.get::<ChunkData>(entity).unwrap().inner);
+            world.despawn(player);
+            world.run_system_cached(schedule_chunk_unloads).unwrap();
+        }
+        assert!(!world.get::<ChunkNetCache>(entity).unwrap().is_resident());
+        assert!(world.get::<ChunkData>(entity).is_some());
     }
 
     /// Workers used to run dry after three chunks each and wait for the next tick.

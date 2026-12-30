@@ -11,14 +11,14 @@
 //!    (cheap generators). The tick queues up to [`MAX_GENERATIONS_AHEAD`]
 //!    columns, so the pool's workers go from one to the next without waiting
 //!    for a tick, and every tick ranks what still waits by how near players
-//!    want it and drops what nobody wants any more. The finished column is
-//!    encoded for the network in the background.
+//!    want it and drops what nobody wants any more. Only view loads encode
+//!    for the network. Other columns wait for their first viewer.
 //! 3. `stream_chunks` spawns the column and sends its `LevelChunk` (sub-chunk
 //!    request mode) to every player that wants it, within each player's
 //!    [`SendWindow`]. The client's `SubChunkRequest` acknowledges the column
 //!    and is answered from the same encoding.
 //!
-//! The encoding ([`EncodedColumn`]) is made once per chunk revision and shared
+//! While viewed, the encoding ([`EncodedColumn`]) is made once per revision and shared
 //! by every player and every sub-chunk answer; an edited chunk is re-encoded
 //! the next time it is sent or requested.
 
@@ -437,6 +437,11 @@ impl ChunkNetCache {
         None
     }
 
+    /// Only finished bytes can be released. A pending job still wakes its waiters.
+    pub(super) fn is_resident(&self) -> bool {
+        self.encoded.is_some()
+    }
+
     /// Ignore late results for an evicted or replaced column.
     pub fn install(&mut self, encoded: Arc<EncodedColumn>) {
         if self.encoding == Some(encoded.revision) {
@@ -683,7 +688,7 @@ enum LoadEvent {
     Ready {
         pos: (i32, i32),
         column: Box<ChunkColumn>,
-        encoded: Arc<EncodedColumn>,
+        encoded: Option<Arc<EncodedColumn>>,
         /// Loaded from storage (`false`: generated).
         stored: bool,
         /// Its place, if the pool made it.
@@ -778,7 +783,7 @@ pub enum LoadState {
     /// Not stored; waits for a generation slot.
     Missing,
     Generating,
-    /// Loaded and encoded, waiting to become a chunk entity.
+    /// Loaded, waiting to become a chunk entity.
     Ready,
     /// Unloaded and being written; read again only once the write is done.
     Saving,
@@ -794,7 +799,7 @@ pub enum LoadState {
 pub struct LoadedColumn {
     pub pos: (i32, i32),
     pub column: ChunkColumn,
-    pub encoded: Arc<EncodedColumn>,
+    pub encoded: Option<Arc<EncodedColumn>>,
     pub stored: bool,
     /// Its place among [`MAX_GENERATIONS_AHEAD`], if the pool made it.
     _ahead: Option<Slot>,
@@ -1078,6 +1083,8 @@ impl ColumnLoads {
         let stats = stats.clone();
         spawn_job(runtime, async move {
             let encoded = tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                let _hashes = stats.count_hashes();
                 let started = Instant::now();
                 let encoded = snapshot.encode(encoding, revision);
                 stats.reencoded.record(started.elapsed());
@@ -1251,7 +1258,7 @@ impl ColumnLoads {
     }
 
     /// Starts loading `pos`: read from storage when the world has one, else
-    /// go straight to generation.
+    /// go straight to generation. Pass block IDs only for a view.
     ///
     /// A storage miss is generated right away: inline for cheap generators,
     /// or by the pool while few generations are under way (a fresh world then
@@ -1262,7 +1269,7 @@ impl ColumnLoads {
         &mut self,
         pos: (i32, i32),
         manager: &ChunkManager,
-        ids: BlockNetworkIds,
+        ids: impl Into<Option<BlockNetworkIds>>,
         stats: &StreamStats,
     ) {
         let provider = manager.provider();
@@ -1282,7 +1289,7 @@ impl ColumnLoads {
         };
         let dimension = manager.dimension();
         let build = manager.build_range();
-        let encoding = self.encoding(ids);
+        let encoding = ids.into().map(|ids| self.encoding(ids));
         let tx = self.tx.clone();
         let stats = stats.clone();
         self.changed.push(pos);
@@ -1319,12 +1326,12 @@ impl ColumnLoads {
         spawn_job(manager.runtime(), report(tx, load));
     }
 
-    /// Asks the generation pool for `pos`, if there is room.
+    /// Queues `pos` if there is room. Pass block IDs only for a view.
     pub fn start_generation(
         &mut self,
         pos: (i32, i32),
         manager: &ChunkManager,
-        ids: BlockNetworkIds,
+        ids: impl Into<Option<BlockNetworkIds>>,
         stats: &StreamStats,
     ) -> Admission {
         let Some(pool) = manager.generation_pool() else {
@@ -1335,7 +1342,7 @@ impl ColumnLoads {
             return Admission::Full;
         };
         let build = manager.build_range();
-        let encoding = self.encoding(ids);
+        let encoding = ids.into().map(|ids| self.encoding(ids));
         let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
             return Admission::Unavailable;
@@ -1425,7 +1432,7 @@ impl OnMiss {
         pos: (i32, i32),
         storage: &Storage,
         build: Range<i32>,
-        encoding: ColumnEncoding,
+        encoding: Option<ColumnEncoding>,
         stats: StreamStats,
     ) -> LoadEvent {
         match self {
@@ -1485,15 +1492,14 @@ impl Storage {
     }
 }
 
-/// Waits for a pool generation and encodes the column, which keeps its place
-/// among those ahead.
+/// The column keeps its place among those ahead until it spawns.
 async fn pool_column(
     pos: (i32, i32),
     receiver: tokio::sync::oneshot::Receiver<super::generation_worker::ChunkLoadResult>,
     storage: &Storage,
     PoolSlots { ahead, generating }: PoolSlots,
     build: Range<i32>,
-    encoding: ColumnEncoding,
+    encoding: Option<ColumnEncoding>,
     stats: StreamStats,
 ) -> LoadEvent {
     let started = Instant::now();
@@ -1542,26 +1548,30 @@ pub(super) fn cut_stored(chunk: &mut Chunk, build: &Range<i32>) {
     }
 }
 
-/// Encodes `column`, cut to the heights `build` of its dimension, on the
-/// blocking pool and wraps it as a finished load.
+/// Confine every column to its dimension, even when no player needs bytes.
 async fn ready(
     pos: (i32, i32),
     mut column: ChunkColumn,
     stored: bool,
     ahead: Option<Slot>,
     build: Range<i32>,
-    encoding: ColumnEncoding,
+    encoding: Option<ColumnEncoding>,
     stats: StreamStats,
 ) -> LoadEvent {
     let encoded = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        let _hashes = stats.count_hashes();
         let started = Instant::now();
         if stored {
             cut_stored(&mut column.chunk, &build);
         } else {
             column.chunk.confine(&build);
         }
-        let encoded = encoding.encode(&column.chunk);
-        stats.encoded.record(started.elapsed());
+        let encoded = encoding.map(|encoding| {
+            let encoded = Arc::new(encoding.encode(&column.chunk));
+            stats.encoded.record(started.elapsed());
+            encoded
+        });
         (column, encoded)
     })
     .await;
@@ -1569,7 +1579,7 @@ async fn ready(
         Ok((column, encoded)) => LoadEvent::Ready {
             pos,
             column: Box::new(column),
-            encoded: Arc::new(encoded),
+            encoded,
             stored,
             ahead,
         },
@@ -1642,6 +1652,8 @@ pub struct StreamStats(Arc<StreamStatsInner>);
 
 #[derive(Debug, Default)]
 pub struct StreamStatsInner {
+    #[cfg(test)]
+    pub(super) hashes: AtomicU64,
     /// Storage reads that found the column (read and decode).
     pub read: StageStat,
     /// Storage reads that found nothing.
@@ -2055,6 +2067,13 @@ mod tests {
         assert_matches_full(&served, &chunk);
     }
 
+    impl ChunkNetCache {
+        /// A deferred encoding must match every byte of an eager one.
+        pub(in crate::world::ecs) fn assert_current(&self, chunk: &Chunk) {
+            assert_matches_full(self.encoded.as_ref().unwrap(), chunk);
+        }
+    }
+
     /// Compare ids, both maps, payloads, headers and pacing charges.
     fn assert_matches_full(encoded: &EncodedColumn, chunk: &Chunk) {
         assert!(encoded.is_current(chunk));
@@ -2288,7 +2307,7 @@ mod tests {
         let event = LoadEvent::Ready {
             pos,
             column: Box::new(ChunkColumn::new(chunk)),
-            encoded,
+            encoded: Some(encoded),
             stored: true,
             ahead: None,
         };
