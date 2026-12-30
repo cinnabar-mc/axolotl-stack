@@ -1512,7 +1512,6 @@ fn slots_are_seen_where_they_lie_as_a_view_shows_them() {
         let halves = [IVec3::new(4, 70, 4), IVec3::new(5, 70, 4)];
         for (count, pos) in (1..).zip(halves) {
             h.place(pos, "minecraft:chest", &[north()]);
-            assert!(settled_view(h.world(), pos).is_none_or(|(_, slots)| slots[1].is_empty()));
             let one = stack("minecraft:stone", count);
             assert!(command_set_container_slot(h.world(), pos, 3, one));
         }

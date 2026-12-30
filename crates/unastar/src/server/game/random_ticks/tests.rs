@@ -996,7 +996,8 @@ fn planted() -> crate::command::exec::test_support::Harness {
 fn passing_over_quiet_subchunks_changes_nothing() {
     use super::{RandomTickRandom, tick_chunk};
 
-    const SPEED: u32 = 60;
+    // Cane grows at its sixteenth random tick.
+    const SPEED: u32 = 400;
     let mut ours = planted();
     let mut every = planted();
     let blocks = |h: &mut crate::command::exec::test_support::Harness| -> Vec<u32> {
