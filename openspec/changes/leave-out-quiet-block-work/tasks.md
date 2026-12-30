@@ -8,5 +8,5 @@
 
 ## 2. Validate
 
-- [ ] 2.1 Run `cargo test -p unastar --lib` for `redstone`, `liquids`, `containers`, `random_ticks` and `chunk_work`, and `cargo test -p unastar --test perf_budgets`.
-- [ ] 2.2 Run `cargo fmt --all -- --check`, `cargo clippy -p unastar --all-targets -- -D warnings`, `cargo run -p parity -- check` and `openspec validate --all --strict --no-interactive`.
+- [x] 2.1 Run `cargo test -p unastar --lib` for `redstone`, `liquids`, `containers`, `random_ticks` and `chunk_work`, and `cargo test -p unastar --test perf_budgets`.
+- [x] 2.2 Run `cargo fmt --all -- --check`, `cargo clippy -p unastar --all-targets -- -D warnings`, `cargo run -p parity -- check` and `openspec validate --all --strict --no-interactive`.

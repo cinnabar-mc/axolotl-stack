@@ -2,7 +2,7 @@
 
 ## Why
 
-Every other tick the circuit read every part of every circuit in a dimension, though most had nothing happen to them. A random pick looked up its block in sub-chunks where nothing ticks, liquids searched the same blocks for a drop hundreds of times, and idle hoppers and furnaces copied their slots. With many players' bases loaded this is most of what block work costs. Decision 0151 already promises that a quiet chunk costs a few map lookups; decision 0041 orders the circuit's update.
+Every other tick the circuit read every part of every circuit in a dimension, though most had nothing happen to them. A random pick looked up its block in sub-chunks where nothing ticks, liquids searched the same blocks for a drop hundreds of times, and idle hoppers and furnaces copied their slots. The cost grew with what was loaded, not with what happened. Decision 0151 already promises that a quiet chunk costs a few map lookups; decision 0041 orders the circuit's update.
 
 ## What Changes
 
