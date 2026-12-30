@@ -333,7 +333,12 @@ impl<'w> CommandContext<'w> {
     /// nearest by coordinates alone; one that looks at positions (`r`, `x`,
     /// `dx`, ...) finds those of the command's dimension only.
     fn resolve_selector(&mut self, selector: &Selector) -> Result<Vec<ActorRef>, CommandOutput> {
-        let mut candidates = candidates(self.world);
+        if let Some(kind) = selector.nearest_actor_type() {
+            return Ok(nearest_actor(self.world, self.source.position, &kind)
+                .into_iter()
+                .collect());
+        }
+        let mut candidates = matching_candidates(self.world, selector.type_filter());
         if selector.positional() {
             let dimension = self.source.dimension;
             candidates.retain(|candidate| candidate.actor.dimension() == dimension);
@@ -487,6 +492,56 @@ pub fn game_type_id(mode: GameMode) -> i32 {
 /// Overworld first, in the order they came (BDS 1.26.51 lists a cow and then the
 /// one summoned after it).
 pub fn candidates(world: &World) -> Vec<Candidate> {
+    matching_candidates(world, |_| true)
+}
+
+/// The stable order of non-players, also used to break nearest-distance ties.
+fn actor_order(here: &World, entity: Entity) -> (Dimension, Option<i64>, Entity) {
+    (
+        Dimension::of(here),
+        here.get::<RuntimeId>(entity).map(|id| id.0),
+        entity,
+    )
+}
+
+/// A type and count of one need only positions and actor order, across all dimensions.
+fn nearest_actor(world: &World, origin: DVec3, kind: &str) -> Option<ActorRef> {
+    let mut best = None;
+    for here in dimension::worlds(world) {
+        let Some(mut placed) = here.try_query::<(Entity, &Position)>() else {
+            continue;
+        };
+        for (entity, position) in placed.iter(here) {
+            if actor_type_id(here, entity) != Some(kind)
+                || here.get::<Player>(entity).is_some()
+                || here
+                    .get::<crate::entity::mob::state::Dead>(entity)
+                    .is_some()
+            {
+                continue;
+            }
+            let distance = position.0.distance_squared(origin);
+            let order = actor_order(here, entity);
+            if best.is_none_or(|(old, key)| {
+                distance
+                    .total_cmp(&old)
+                    .then_with(|| order.cmp(&key))
+                    .is_lt()
+            }) {
+                best = Some((distance, order));
+            }
+        }
+    }
+    best.map(|(_, (dimension, _, entity))| ActorRef::new(dimension, entity))
+}
+
+#[cfg(test)]
+thread_local! {
+    static CANDIDATE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Reject unrelated types before reading inventories, families, tags or scores.
+fn matching_candidates(world: &World, accepts: impl Fn(&str) -> bool) -> Vec<Candidate> {
     let mut dimensions: Vec<&World> = dimension::worlds(world).collect();
     dimensions.sort_by_key(|world| Dimension::of(world));
     let (mut players, mut actors) = (Vec::new(), Vec::new());
@@ -496,17 +551,25 @@ pub fn candidates(world: &World) -> Vec<Candidate> {
         };
         for (entity, position) in placed.iter(here) {
             if here.get::<Player>(entity).is_some() {
+                if !accepts("minecraft:player") {
+                    continue;
+                }
                 // Ids are handed out as players join.
                 let joined = here.get::<RuntimeEntityId>(entity).map(|id| id.0);
                 let player = player_candidate(world, here, entity);
                 players.push((joined, entity, player));
-            } else if let Some(actor) = actor_candidate(world, here, entity, position.0) {
-                let came = here.get::<RuntimeId>(entity).map(|id| id.0);
-                actors.push((Dimension::of(here), came, entity, actor));
+            } else if let Some(kind) = actor_type_id(here, entity)
+                && accepts(kind)
+                && here
+                    .get::<crate::entity::mob::state::Dead>(entity)
+                    .is_none()
+            {
+                let actor = actor_candidate(world, here, entity, position.0, kind);
+                actors.push((actor_order(here, entity), actor));
             }
         }
     }
-    actors.sort_by_key(|&(dimension, came, entity, _)| (dimension, came, entity));
+    actors.sort_by_key(|&(order, _)| order);
     let actors = actors.into_iter().map(|(.., actor)| actor);
     players.sort_by_key(|&(joined, entity, _)| (joined, entity));
     let players = players.into_iter().map(|(_, _, player)| player);
@@ -515,6 +578,8 @@ pub fn candidates(world: &World) -> Vec<Candidate> {
 
 /// `entity`, a player of `here`; `world` has the server-wide state.
 fn player_candidate(world: &World, here: &World, entity: Entity) -> Candidate {
+    #[cfg(test)]
+    CANDIDATE_BUILDS.set(CANDIDATE_BUILDS.get() + 1);
     let actor = ActorRef::of(here, entity);
     let rotation = here.get::<Rotation>(entity).copied().unwrap_or_default();
     Candidate {
@@ -540,24 +605,24 @@ fn player_candidate(world: &World, here: &World, entity: Entity) -> Candidate {
     }
 }
 
-/// `entity` of `here`, which is no player, unless it is dead or no actor;
-/// `world` has the server-wide state.
-fn actor_candidate(world: &World, here: &World, entity: Entity, feet: DVec3) -> Option<Candidate> {
-    let type_id = actor_type(here, entity)?;
-    if here
-        .get::<crate::entity::mob::state::Dead>(entity)
-        .is_some()
-    {
-        return None;
-    }
+/// A living non-player in `here`, with server-wide scores from `world`.
+fn actor_candidate(
+    world: &World,
+    here: &World,
+    entity: Entity,
+    feet: DVec3,
+    type_id: &str,
+) -> Candidate {
+    #[cfg(test)]
+    CANDIDATE_BUILDS.set(CANDIDATE_BUILDS.get() + 1);
     let actor = ActorRef::of(here, entity);
     let rotation = here.get::<Rotation>(entity).copied().unwrap_or_default();
-    Some(Candidate {
+    Candidate {
         actor,
         is_player: false,
         name: name_tag(here, entity).unwrap_or_default(),
         families: actor_families(world, here, entity),
-        type_id,
+        type_id: type_id.to_owned(),
         feet,
         yaw: rotation.yaw,
         pitch: rotation.pitch,
@@ -568,7 +633,7 @@ fn actor_candidate(world: &World, here: &World, entity: Entity, feet: DVec3) -> 
         tags: tags(here, entity),
         scores: scores(world, actor),
         input_locks: None,
-    })
+    }
 }
 
 fn tags(world: &World, entity: Entity) -> Vec<String> {
@@ -593,41 +658,46 @@ fn scores(world: &World, actor: ActorRef) -> Vec<(String, i32)> {
 
 /// Namespaced type of a non-player actor, or `None` for entities that are not actors.
 pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
+    actor_type_id(world, entity).map(str::to_owned)
+}
+
+/// Borrow the registered identifier while filtering a selector.
+fn actor_type_id(world: &World, entity: Entity) -> Option<&str> {
     if let Some(kind) = world.get::<crate::entity::mob::MobKind>(entity) {
-        return Some(kind.0.identifier.to_string());
+        return Some(&kind.0.identifier);
     }
     if world
         .get::<crate::entity::components::DroppedItem>(entity)
         .is_some()
     {
-        return Some("minecraft:item".into());
+        return Some("minecraft:item");
     }
     if world.get::<crate::entity::xp_orb::XpOrb>(entity).is_some() {
-        return Some("minecraft:xp_orb".into());
+        return Some("minecraft:xp_orb");
     }
     if world
         .get::<crate::entity::mob::leash::knot::LeashKnot>(entity)
         .is_some()
     {
-        return Some(crate::entity::mob::leash::knot::IDENTIFIER.into());
+        return Some(crate::entity::mob::leash::knot::IDENTIFIER);
     }
     if world
         .get::<crate::entity::painting::Painting>(entity)
         .is_some()
     {
-        return Some(crate::entity::painting::IDENTIFIER.into());
+        return Some(crate::entity::painting::IDENTIFIER);
     }
     if world
         .get::<crate::entity::evocation_fang::EvocationFang>(entity)
         .is_some()
     {
-        return Some("minecraft:evocation_fang".into());
+        return Some("minecraft:evocation_fang");
     }
     if world
         .get::<crate::entity::guardian_ghost::GuardianGhost>(entity)
         .is_some()
     {
-        return Some(crate::entity::guardian_ghost::IDENTIFIER.into());
+        return Some(crate::entity::guardian_ghost::IDENTIFIER);
     }
     None
 }
@@ -729,4 +799,60 @@ fn carried_items(world: &World, entity: Entity) -> Vec<CarriedItem> {
         push(&offhand.0, "slot.weapon.offhand", 0);
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::{parser::Cursor, selector::parse_selector};
+    use crate::entity::components::DroppedItem;
+    use crate::entity::mob::state::Dead;
+    use crate::server::game::explosion::prime_tnt;
+
+    #[test]
+    fn nearest_selector_builds_no_candidates_and_keeps_stable_ties() {
+        let mut server = crate::GameServer::with_config(crate::ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..Default::default()
+        });
+        let world = server.ecs.world_mut();
+        for _ in 0..256 {
+            world.spawn((Position(DVec3::ZERO), DroppedItem));
+        }
+        world.spawn((Player, Position(DVec3::ZERO)));
+        let mut tnt = Vec::new();
+        for (x, came) in [(3, 8), (-4, 2), (0, 1), (10, 3)] {
+            let actor =
+                prime_tnt(world, glam::IVec3::new(x, 0, 0), Some("from_explosion")).unwrap();
+            world.entity_mut(actor).insert(RuntimeId(came));
+            tnt.push(actor);
+        }
+        world.entity_mut(tnt[2]).insert(Dead);
+        let registry = CommandRegistry::vanilla();
+        let mut ctx = CommandContext::new(world, CommandSource::server(), &registry);
+        let all = candidates(ctx.world);
+        for (text, builds) in [
+            ("@e[type=tnt,c=1]", 0),
+            ("@e[type=minecraft:tnt,c=1]", 0),
+            ("@e[type=tnt,tag=,c=1]", 3),
+            ("@e[type=tnt,c=-1]", 3),
+            ("@e[type=tnt,x=1,c=1]", 3),
+            ("@e[type=tnt,type=!item,c=1]", 3),
+        ] {
+            let selector = parse_selector(&mut Cursor::new(text)).unwrap();
+            // Force the original stable distance sort, then take its first result.
+            let mut sorted = selector.clone();
+            sorted.count = Some(selector.count.unwrap().signum() * 2);
+            let mut expected = sorted
+                .resolve(&all, ctx.source.position, None, &mut |_| 0)
+                .unwrap();
+            expected.truncate(1);
+            CANDIDATE_BUILDS.set(0);
+            assert_eq!(ctx.resolve_selector(&selector).unwrap(), expected, "{text}");
+            assert_eq!(CANDIDATE_BUILDS.get(), builds, "{text}");
+            if builds == 0 {
+                assert_eq!(expected[0].entity(), tnt[1]);
+            }
+        }
+    }
 }

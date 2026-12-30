@@ -112,7 +112,7 @@ impl LayeredBlocks for WorldBlocks<'_, '_> {
 }
 
 /// The loaded chunk of `world` holding `pos`.
-fn world_chunk(world: &World, pos: IVec3) -> Option<&ChunkData> {
+pub(crate) fn world_chunk(world: &World, pos: IVec3) -> Option<&ChunkData> {
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
     let entity = world
         .get_resource::<ChunkManager>()?

@@ -10,7 +10,7 @@
 use glam::{DVec3, IVec3};
 
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
-use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
+use crate::registry::collision::{Aabb, block_collision_aabbs, collision_reach, collision_state};
 
 /// What a segment meets first along its way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,15 +53,63 @@ pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
     if clear { Sight::Clear } else { hit }
 }
 
-/// Append the collision boxes that reach into `cell` (a fence below it
-/// too); `false` when the cell is not loaded.
-pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) -> bool {
-    if blocks.block_at(cell).is_none() {
-        return false;
+/// Possible blockers at, below and above a sight cell, before resolving connections.
+#[derive(Clone, Copy)]
+pub(crate) enum CellShapes {
+    Column([Option<u32>; 3]),
+    Neighbours,
+}
+
+impl CellShapes {
+    /// Whether even the largest connected shape misses this cell.
+    pub(crate) fn empty(self) -> bool {
+        matches!(self, Self::Column([None, None, None]))
     }
-    let min = cell.as_dvec3();
-    collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), out);
-    true
+
+    /// Resolve neighbours only when a ray actually reaches a possible blocker.
+    pub(crate) fn append(self, blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) {
+        let min = cell.as_dvec3();
+        let area = Aabb::new(min, min + DVec3::ONE);
+        let Self::Column(states) = self else {
+            return collect_block_boxes(blocks, area, out);
+        };
+        for (pos, state) in [
+            cell,
+            cell.saturating_sub(IVec3::Y),
+            cell.saturating_add(IVec3::Y),
+        ]
+        .into_iter()
+        .zip(states)
+        {
+            let Some(state) = state else { continue };
+            let state = collision_state(blocks.registry(), pos, state, |p| blocks.block_at(p));
+            out.extend(
+                block_collision_aabbs(state)
+                    .map(|part| part.offset(pos.as_dvec3()))
+                    .filter(|part| part.intersects(&area)),
+            );
+        }
+    }
+}
+
+/// Vanilla fences rise above their cells and pitcher crops dip below. Packs may reach farther.
+pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3) -> Option<CellShapes> {
+    let state = blocks.block_at(cell)?;
+    let registry = blocks.registry();
+    if registry.collision_overhangs {
+        return Some(CellShapes::Neighbours);
+    }
+    Some(CellShapes::Column([
+        collision_reach(registry, state)
+            .has_collision_box
+            .then_some(state),
+        cell.checked_sub(IVec3::Y)
+            .and_then(|pos| blocks.block_at(pos))
+            .filter(|&s| collision_reach(registry, s).reaches_above_cell),
+        cell.checked_add(IVec3::Y)
+            .and_then(|pos| blocks.block_at(pos))
+            .filter(|&s| collision_reach(registry, s).reaches_below_cell),
+    ]))
 }
 
 /// Whether `blocked` holds for none of the cells the segment `from`–`to`

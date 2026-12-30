@@ -4,7 +4,7 @@ A batch of TNT repeatedly visits distant actors, allocates ray and exposure tabl
 
 ## What Changes
 
-- Look up blast candidates by column and reuse scratch storage across blasts.
+- Limit blast candidates by height and horizontal position. Reuse unchanged cells, skip clear sight lines and avoid building unrelated command targets.
 - Reuse unchanged terrain payloads, patch overlapping edits and budget for incompressible sections.
 - Cache consecutive block lookups in the same loaded chunk.
 
