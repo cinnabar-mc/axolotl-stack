@@ -35,6 +35,8 @@ pub(crate) struct Database {
     db: RwLock<Option<DB>>,
     /// Locked before `db`, for each write: none may follow a failed one.
     writes: Mutex<Writes>,
+    #[cfg(test)]
+    pub(super) reads: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -58,11 +60,16 @@ impl Database {
             options,
             db: RwLock::new(Some(db)),
             writes: Mutex::default(),
+            #[cfg(test)]
+            reads: Default::default(),
         })
     }
 
     /// Runs `read` on the database. It must not use this handle itself.
     pub fn read<T>(&self, read: impl FnOnce(&DB) -> StorageResult<T>) -> StorageResult<T> {
+        #[cfg(test)]
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let Some(db) = &*self.db.read() {
             return read(db);
         }

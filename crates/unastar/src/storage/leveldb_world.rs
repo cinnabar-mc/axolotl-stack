@@ -4,8 +4,9 @@
 
 use async_trait::async_trait;
 use bleveldb::options::Compression;
-use bleveldb::{DB, Options, ReadOptions, WriteBatch};
+use bleveldb::{DB, DBIterator, Options, ReadOptions, WriteBatch};
 use parking_lot::Mutex;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
@@ -35,7 +36,7 @@ pub struct LevelDBWorldProvider {
     other_keys: Arc<OtherKeys>,
     /// Held by a save from its first look at what is stored to its write. Two saves of a
     /// chunk that both compared with the same records would leave a mix of theirs.
-    saving: Arc<Mutex<()>>,
+    saving: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// The records of actors read from this world that are not under the key BDS
@@ -380,10 +381,8 @@ fn scan_chunk_prefix(
     dim: i32,
     section_y_range: Range<i32>,
 ) -> StorageResult<ChunkRecords> {
-    let prefix = keys::chunk_prefix(pos, dim);
-    let mut start = Vec::with_capacity(prefix.len() + 1);
-    start.extend_from_slice(&prefix);
-    start.push(MIN_CHUNK_TAG);
+    let start = keys::chunk_key(pos, dim, &[MIN_CHUNK_TAG]);
+    let prefix = &start[..start.len() - 1];
 
     let mut records = ChunkRecords::default();
     let mut iter = db.iter(read_opts);
@@ -392,7 +391,7 @@ fn scan_chunk_prefix(
         let Some(key) = iter.key_bytes() else {
             break;
         };
-        if !key.starts_with(&prefix) {
+        if !key.starts_with(prefix) {
             break;
         }
         let suffix = &key[prefix.len()..];
@@ -501,21 +500,55 @@ fn new_bds_record(
 /// What the database is to have under some keys: a value, or no record.
 type Records = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
 
-/// Writes those of `records` the database does not have so yet, all or none of them. So an
-/// actor's step or a placed block does not write its whole chunk again.
-fn write_changed(db: &Database, records: Records) -> StorageResult<()> {
-    let mut batch = WriteBatch::new();
-    let mut changed = false;
-    for (key, value) in records {
-        if db.get(&key)? == value {
-            continue;
-        }
-        changed = true;
-        match value {
-            Some(value) => batch.put(&key, &value),
-            None => batch.delete(&key),
+/// Keys arrive in byte order. Skip unrelated records and treat a gap as an absent key.
+fn matches_stored(iter: &mut DBIterator<'_>, key: &[u8], value: Option<&[u8]>) -> bool {
+    while let Some(old) = iter.key_bytes() {
+        match old.cmp(key) {
+            Ordering::Less => iter.next_native(),
+            Ordering::Equal => return iter.value_bytes() == value,
+            Ordering::Greater => break,
         }
     }
+    value.is_none()
+}
+
+/// Compare the sorted chunk keys in one forward scan. Actor-only saves skip terrain entirely.
+fn write_changed(
+    db: &Database,
+    records: Records,
+    terrain: Option<(ChunkPos, i32)>,
+) -> StorageResult<()> {
+    let mut batch = WriteBatch::new();
+    let changed = db.read(|db| {
+        let read = ReadOptions::new();
+        let mut scan = terrain.map(|(pos, dim)| {
+            let range = keys::biome_key(pos, dim)..=keys::bds_structures_key(pos, dim);
+            let mut iter = db.iter(&read);
+            iter.seek(range.start());
+            (range, iter)
+        });
+        let mut changed = false;
+        for (key, value) in records {
+            let same = if let Some((range, iter)) = &mut scan
+                && range.contains(&key)
+            {
+                matches_stored(iter, &key, value.as_deref())
+            } else {
+                db.get(&key, &read).map_err(StorageError::Database)? == value
+            };
+            if !same {
+                changed = true;
+                match value {
+                    Some(value) => batch.put(&key, &value),
+                    None => batch.delete(&key),
+                }
+            }
+        }
+        if let Some((_, iter)) = scan {
+            iter.status().map_err(StorageError::Database)?;
+        }
+        Ok(changed)
+    })?;
     if changed { db.write(&batch) } else { Ok(()) }
 }
 
@@ -789,44 +822,39 @@ impl WorldProvider for LevelDBWorldProvider {
 
         // The digest replaces the chunk's actor list; records of actors
         // that are gone for good are deleted.
-        let mut actor_digest = Vec::with_capacity(col.actors.len() * 8);
-        let mut actor_records = Vec::with_capacity(col.actors.len());
-        for actor in &col.actors {
-            let key = keys::actor_key(actor.unique_id);
-            actor_digest.extend_from_slice(&key);
-            actor_records.push((keys::entity_data_key(key), Some(actor.nbt.clone())));
-        }
-        records.insert(keys::entity_ids_key(pos, dim), some(actor_digest));
         for &id in &col.removed_actors {
             records.insert(keys::entity_data_key(keys::actor_key(id)), None);
         }
-
-        // Their records under another key go with this write.
-        let written: Vec<i64> = col
-            .actors
-            .iter()
-            .map(|actor| actor.unique_id)
-            .chain(col.removed_actors.iter().copied())
-            .collect();
+        let mut written = Vec::with_capacity(col.actors.len() + col.removed_actors.len());
+        let mut actor_digest = Vec::with_capacity(col.actors.len() * 8);
+        for actor in &col.actors {
+            let key = keys::actor_key(actor.unique_id);
+            actor_digest.extend_from_slice(&key);
+            records.insert(keys::entity_data_key(key), Some(actor.nbt.clone()));
+            written.push(actor.unique_id);
+        }
+        records.insert(keys::entity_ids_key(pos, dim), some(actor_digest));
+        written.extend_from_slice(&col.removed_actors);
         let other_keys = self.other_keys.clone();
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
 
-        let saving = self.saving.clone();
+        let terrain = (!col.terrain_stored).then_some((pos, dim));
+        // Wait off the blocking pool. The worker keeps the lock even if its caller is cancelled.
+        let saving = self.saving.clone().lock_owned().await;
         self.blocking(move |db| {
-            let _saving = saving.lock();
+            let _saving = saving;
             if let Some(known) = known {
                 put_structures(db, &mut records, pos, dim, &known)?;
             }
             for (unique_id, key) in keys_to_leave(&other_keys, &written) {
                 // Another actor may have its record there since.
                 if is_of(|key| db.get(&key), key, unique_id)? {
-                    records.insert(keys::entity_data_key(key), None);
+                    // A new record in this batch takes precedence over the old key's deletion.
+                    records.entry(keys::entity_data_key(key)).or_insert(None);
                 }
             }
-            // After the deletions, whose keys one of them may have now.
-            records.extend(actor_records);
 
-            write_changed(db, records)?;
+            write_changed(db, records, terrain)?;
             let mut other_keys = other_keys.lock();
             for unique_id in &written {
                 other_keys.remove(unique_id);
@@ -977,6 +1005,92 @@ mod tests {
         );
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Comparing a full column takes one database read guard, even for absent sections.
+    #[tokio::test]
+    async fn column_comparison_work_budget() -> StorageResult<()> {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let dir = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(dir.path())?;
+        let pos = ChunkPos::new(-7, 3);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        column.chunk.fill_layers(-64..192, *blocks::STONE);
+        provider.save_column(pos, 0, &column).await?;
+        // This dimension's keys sort between two Overworld sections.
+        let other = keys::version_key(pos, i32::from(keys::KEY_SUBCHUNK));
+        put(&provider, &other, &[keys::CHUNK_VERSION]);
+        provider.flush().await?;
+        let before = provider.db.reads.load(Relaxed);
+        column.chunk.set_block(1, -60, 2, *blocks::DIRT);
+        provider.save_column(pos, 0, &column).await?;
+        assert_eq!(provider.db.reads.load(Relaxed) - before, 1);
+        drop(provider);
+
+        let reopened = LevelDBWorldProvider::open(dir.path())?;
+        assert_eq!(reopened.db.get(&other)?, Some(vec![keys::CHUNK_VERSION]));
+        let loaded = reopened.load_column(pos, 0).await?.unwrap();
+        assert!(
+            loaded
+                .chunk
+                .stored_sections()
+                .eq(column.chunk.stored_sections())
+        );
+        assert_eq!(
+            loaded.chunk.encode_biomes_disk(),
+            column.chunk.encode_biomes_disk()
+        );
+        let before = logged_writes(dir.path());
+        reopened.save_column(pos, 0, &loaded).await?;
+        assert_eq!(logged_writes(dir.path()), before);
+        Ok(())
+    }
+
+    /// A burst of queued saves must leave the blocking worker available for reads.
+    #[test]
+    fn queued_saves_work_budget() -> StorageResult<()> {
+        use std::task::{Context, Waker};
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()?;
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let provider = LevelDBWorldProvider::open(dir.path())?;
+            let columns: Vec<_> = (0..16)
+                .map(|x| ChunkColumn::new(Chunk::new(x, 0)))
+                .collect();
+            let mut saves: Vec<_> = columns
+                .iter()
+                .map(|column| provider.save_column(ChunkPos::new(column.chunk.x, 0), 0, column))
+                .collect();
+
+            // Submit the burst before the worker can finish its first write.
+            let (start, wait) = tokio::sync::oneshot::channel::<()>();
+            let blocked = task::spawn_blocking(move || wait.blocking_recv());
+            for save in &mut saves {
+                assert!(
+                    save.as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()))
+                        .is_pending()
+                );
+            }
+            start.send(()).unwrap();
+            blocked.await.unwrap().unwrap();
+            let before_read = provider
+                .some_columns(0, WorldBounds::Infinite, columns.len())
+                .await?;
+            for save in saves {
+                save.await?;
+            }
+            let all = provider
+                .some_columns(0, WorldBounds::Infinite, columns.len())
+                .await?;
+            assert_eq!(all.len(), columns.len());
+            assert_eq!(before_read, [ChunkPos::new(0, 0)]);
+            Ok(())
+        })
     }
 
     /// A new chunk is written whole. After that a save writes only what changed: the actor
@@ -1267,6 +1381,23 @@ mod tests {
         provider.save_column(home, 0, &loaded).await?;
         let list = provider.db.get(&keys::entity_ids_key(home, 0))?;
         assert_eq!(list, Some(keys::actor_key(cow.unique_id).to_vec()));
+        Ok(())
+    }
+
+    /// Migrating an actor must keep a second actor taking its former key in the same batch.
+    #[tokio::test]
+    async fn a_former_key_can_be_reused_in_the_same_save() -> StorageResult<()> {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(dir.path())?;
+        let pos = ChunkPos::new(0, 0);
+        let old = cow(IDS[0]);
+        put_former(&provider, pos, std::slice::from_ref(&old)).await;
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        let former = keys::former_actor_key(old.unique_id);
+        column.actors.push(cow(keys::actor_of_key(former)));
+        provider.save_column(pos, 0, &column).await?;
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.actors, column.actors);
         Ok(())
     }
 
