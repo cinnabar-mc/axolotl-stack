@@ -129,7 +129,7 @@ pub(crate) async fn flush_out_by<T: Transport>(
 
 /// How long closing may spend draining output to a peer that stopped
 /// reading.
-pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Seals pending packets, drains them and closes the transport, giving up
 /// after [`CLOSE_TIMEOUT`].

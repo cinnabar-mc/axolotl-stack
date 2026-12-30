@@ -10,7 +10,7 @@ use jolyne::config::{BedrockListenerConfig, ClientConfig};
 use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::stream::transport::{Datagram, Framing, Transmit};
-use jolyne::stream::{Client, Handshake, Transport};
+use jolyne::stream::{CLOSE_TIMEOUT, Client, Handshake, Transport};
 use jolyne::valentine::types::{
     SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
@@ -548,16 +548,49 @@ fn ticks_that_end_while_packets_gather_lose_none() {
     });
 }
 
-/// As above, when the task learns it from a packet that nobody takes any more.
+/// As above, when the task learns it from its inbound queue: also while the client is silent.
 #[test]
 fn an_inbound_queue_that_closes_while_packets_gather_loses_none() {
+    for silent in [true, false] {
+        on_big_stack(move || async move {
+            let mut session = session().await;
+            session.end_while_gathering().await;
+            session.queues = InboundQueues::default();
+            if !silent {
+                let packet = TextPacket::default().into();
+                session.client.send_packet(packet).await.unwrap();
+            }
+            session.assert_ended_at_once().await;
+        });
+    }
+}
+
+/// A client that takes nothing holds the task of a stopped server only as long as any close,
+/// also when what waits fills a batch.
+#[test]
+fn a_stalled_client_does_not_hold_a_stopped_server() {
     on_big_stack(|| async {
         let mut session = session().await;
-        session.end_while_gathering().await;
-        session.queues = InboundQueues::default();
-        let packet = TextPacket::default().into();
-        session.client.send_packet(packet).await.unwrap();
-        session.assert_ended_at_once().await;
+        tokio::time::pause();
+        session.queue([own(TextPacket::default())]).await;
+        let chunk = LevelChunkPacket {
+            serialized_chunk_data: vec![7; 300 * 1024].into(),
+            ..Default::default()
+        };
+        session.queue([own(chunk)]).await;
+        session.queue([own(DisconnectPacket::default())]).await;
+        assert_eq!(session.waiting(), 2, "they gather");
+        session.stall.ticks.set(broadcast::channel(1).0).unwrap();
+        let stopped = tokio::time::Instant::now();
+        session.ticks = broadcast::channel(1).0;
+        let ended = timeout(2 * CLOSE_TIMEOUT, &mut session.task).await;
+        ended.expect("the task gives up").unwrap();
+        // Timers are a millisecond coarse.
+        assert!(stopped.elapsed() <= CLOSE_TIMEOUT + Duration::from_millis(1));
+        assert!(matches!(
+            session.events.try_recv(),
+            Ok(NetworkEvent::Disconnected { place: Some(_), .. })
+        ));
     });
 }
 

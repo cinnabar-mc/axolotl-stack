@@ -191,6 +191,14 @@ pub struct InboundSender<T = InboundPacket> {
     progress: Arc<Progress>,
 }
 
+impl InboundSender {
+    /// Ends when the tick loop drops its end of the queue.
+    pub(super) fn closed(&self) -> impl Future<Output = ()> + Send + use<> {
+        let tx = self.tx.clone();
+        async move { tx.closed().await }
+    }
+}
+
 /// The tick loop's end of one session's inbound queue.
 #[derive(Debug)]
 pub struct InboundReceiver<T = InboundPacket> {

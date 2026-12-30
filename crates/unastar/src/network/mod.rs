@@ -10,7 +10,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use jolyne::raw::{BatchEvent, PacketEvent, PacketObserver};
-use jolyne::stream::{Play, Server as ServerRole};
+use jolyne::stream::{CLOSE_TIMEOUT, Play, Server as ServerRole};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{
     EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
@@ -204,6 +204,8 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     // The first local, so the last one a panic drops.
     let goodbye = Goodbye::new(event_tx, session_id, place);
     let mut stream = stream;
+    // A client that says nothing would not let the gate find out.
+    let mut inbound_closed = Box::pin(inbound_tx.closed());
     let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
     // An inbound failure the client should be told about (e.g. a streamed
     // spawn's `Timeout(Spawn)` or runtime ID mismatch).
@@ -312,6 +314,12 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 }
             }
 
+            () = &mut inbound_closed => {
+                tracing::error!(session_id, "Main thread dropped inbound queue");
+                server_gone = true;
+                break;
+            }
+
             () = ended(gathering.as_mut()) => gathering.set(None),
 
             // Priority 3: Queue outbound packets. They go out with the tick signal, as one
@@ -332,12 +340,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
         }
     }
 
-    if server_gone {
-        let queued = queue_waiting(&mut stream, &mut gate, &mut outbound_rx, None);
-        if let Err(e) = queued.await {
-            tracing::error!(session_id, "Send failed (server gone): {:?}", e);
-        }
-    }
     // Close drains the terminal packet and earlier buffered output, never
     // packets queued after it. Every failure path also reaches this epilogue,
     // with the failure's reasoned `Disconnect` when it has one.
@@ -346,15 +348,27 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             .as_ref()
             .and_then(|e| Some((e.disconnect_reason()?, e.disconnect_message())))
     });
-    let closed = match reason {
-        Some((reason, message)) => gate.drive_io(stream.disconnect(reason, message)).await,
-        None => gate.drive_io(stream.close()).await,
+    let closing = async {
+        if server_gone {
+            let queued = queue_waiting(&mut stream, &mut gate, &mut outbound_rx, None);
+            if let Err(e) = queued.await {
+                tracing::error!(session_id, "Send failed (server gone): {:?}", e);
+            }
+        }
+        match reason {
+            Some((reason, message)) => gate.drive_io(stream.disconnect(reason, message)).await,
+            None => gate.drive_io(stream.close()).await,
+        }
     };
-    if let Err(e) = closed {
-        trace!(session_id, "Closing connection failed: {e}");
+    // One limit for all of it: what waits can fill a batch, and the client may take none.
+    match tokio::time::timeout(CLOSE_TIMEOUT, closing).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => trace!(session_id, "Closing connection failed: {e}"),
+        Err(e) => trace!(session_id, "Closing connection failed: {e}"),
     }
     // Close the inbound queue before reporting `Disconnected`, so what the tick
     // loop drops on `Disconnected` is all this session will ever send.
+    drop(inbound_closed);
     drop(gate);
     goodbye.say().await;
     info!(session_id, "Network task ended");

@@ -47,6 +47,7 @@ pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
 
+pub use driver::CLOSE_TIMEOUT;
 pub use failed::Failed;
 pub use link::BedrockTransport;
 use slots::Seat;
