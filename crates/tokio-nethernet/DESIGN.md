@@ -120,8 +120,13 @@ flowchart LR
 - Only successful local/remote pairs feed DTLS. After nomination, an authenticated
   application record must exceed the session's highest epoch and sequence to
   redirect replies. Old paths retain their shared socket subscriptions.
-- The agent monitors its first nomination. The session owns the 30 s deadline
-  so authenticated traffic on any checked path keeps the connection alive.
+- A STUN response must match the sending socket, peer and transaction within
+  four seconds. The session tracks up to 4,096 outstanding checks.
+- Timer-driven consent checks follow the active pair. Only authenticated
+  traffic there renews its 30 s deadline. On expiry, readers can drain the
+  receive queue and the transport stops retransmitting.
+- DTLS sees whole handshake flights. Once established, only application
+  records need separate reads to bind a decrypted packet to its sequence.
 
 ## Public API changes
 

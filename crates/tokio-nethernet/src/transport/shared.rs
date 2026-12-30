@@ -454,8 +454,18 @@ impl Lease {
 
     /// Only registered routes can be removed again on drop.
     pub(super) fn choose(&mut self, peer: SocketAddr) {
-        if self.expect(peer)
-            && let Some(peer) = self.socket.routes.lock().by_peer.get_mut(&peer)
+        if self.route.inbox.is_closed() || !self.expect(peer) {
+            return;
+        }
+        let mut routes = self.socket.routes.lock();
+        let Some(peer) = routes.by_peer.get_mut(&peer) else {
+            return;
+        };
+        // An older connection may finish processing a datagram after a reconnect.
+        if peer
+            .chosen
+            .as_ref()
+            .is_none_or(|current| current.id <= self.route.id || current.inbox.is_closed())
         {
             peer.chosen = Some(self.route.clone());
         }
@@ -752,6 +762,10 @@ mod tests {
 
         second[0].choose(new);
         state.tell_chosen(Some((local, old)));
+        sockets[0].deliver(record, new);
+        assert!(to_first.try_recv().is_err() && to_second.try_recv().is_ok());
+        // A late migration must not take an address back from the replacement.
+        state.tell_chosen(Some((local, new)));
         sockets[0].deliver(record, new);
         assert!(to_first.try_recv().is_err() && to_second.try_recv().is_ok());
         let mut response = check("x:y");

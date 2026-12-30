@@ -385,7 +385,7 @@ async fn recv_any(
 }
 
 /// The per-connection driver: socket input, timers and blocked output. Exits
-/// once the session is closed.
+/// once the session closes or fails.
 async fn drive(connection: Arc<Connection>, mut inbox: Option<mpsc::Receiver<Inbound>>) {
     let mut buf = Vec::new();
     let shared = inbox.is_some();
@@ -396,10 +396,11 @@ async fn drive(connection: Arc<Connection>, mut inbox: Option<mpsc::Receiver<Inb
         let (deadline, blocked_socket) = {
             let mut state = connection.session.lock();
             let session = &mut state.session;
-            if session.is_closed() {
+            if session.is_finished() {
                 return;
             }
             let Ok(deadline) = guarded(session, "timer", |session| session.poll_timeout()) else {
+                state.tell_chosen(None);
                 connection.finish();
                 return;
             };

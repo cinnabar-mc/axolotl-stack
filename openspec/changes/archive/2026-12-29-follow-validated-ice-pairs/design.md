@@ -8,7 +8,7 @@ Preserve the DTLS association and shared socket subscriptions across a move. Kee
 
 ## Decisions
 
-The session tracks successful checks by endpoint pair and compares authenticated DTLS record numbers across paths. SDP membership alone proves no connectivity. The session owns the 30-second deadline because the agent only observes its original nomination.
+The session tracks successful checks by endpoint pair and compares authenticated DTLS record numbers across paths. SDP membership alone proves no connectivity. The session sends the agent’s periodic consent checks on the active pair, verifies the exact return path and expires that pair after 30 seconds without authenticated traffic.
 
 The connection publishes independent measurements at the end of each operation. Shared sockets own receive storage until a driver needs its own socket. Closing or failing a session wakes signaling cleanup.
 

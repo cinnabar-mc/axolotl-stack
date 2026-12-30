@@ -94,7 +94,11 @@ fn frame(remaining: u8, payload: &[u8]) -> Bytes {
 /// Reuse an exclusive allocation with room for the countdown byte.
 pub(crate) fn single_segment(payload: Bytes) -> Bytes {
     match payload.try_into_mut() {
-        Ok(mut buf) if buf.capacity() > buf.len() => {
+        // SCTP retains the allocation while only the framed length counts toward backpressure.
+        Ok(mut buf)
+            if buf.capacity() > buf.len()
+                && buf.capacity() <= buf.len().saturating_mul(2).max(256) =>
+        {
             let len = buf.len();
             buf.resize(len + 1, 0);
             buf.copy_within(..len, 1);
@@ -268,6 +272,14 @@ mod tests {
         assert_eq!(single_segment(shared.clone()), framed);
         assert_eq!(shared.as_ref(), b"abc");
         assert_eq!(single_segment(Bytes::from_static(b"abc")), framed);
+
+        for capacity in [3, 65536] {
+            let mut buf = BytesMut::with_capacity(capacity);
+            buf.extend_from_slice(b"abc");
+            let framed = single_segment(buf.freeze()).try_into_mut().unwrap();
+            assert_eq!(framed.as_ref(), b"\0abc");
+            assert_eq!(framed.capacity(), 4);
+        }
     }
 
     #[test]

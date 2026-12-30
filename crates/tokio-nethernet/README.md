@@ -67,8 +67,9 @@ only as an independent interop peer in tests.
   through a Tokio sleep (whose tick is 15.6 ms on Windows), so connection setup
   never waits on a timer.
 - After nomination, fresh authenticated DTLS application data can move replies
-  to another pair that passed its ICE check. The session expires after 30 s
-  without authenticated traffic on any checked path.
+  to another pair that passed its ICE check. Keepalives follow that path.
+  After 30 s without authenticated traffic on it, sends stop and readers can
+  drain received messages.
 - `NetherNetStream::monitor()` reads queue size and RTT without waiting on
   encryption or sends. Closing the stream clears both readings.
 
